@@ -70,3 +70,13 @@ def test_document_urls_point_at_real_files() -> None:
 def test_coverage_scope_is_documented() -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "coverage is enforced on linux" in readme.lower()
+
+
+def test_markdown_files_end_with_a_newline() -> None:
+    skip = {".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git", ".hypothesis"}
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in ROOT.rglob("*.md")
+        if not (set(path.parts) & skip) and not path.read_bytes().endswith(b"\n")
+    ]
+    assert not offenders, offenders
