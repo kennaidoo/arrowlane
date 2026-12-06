@@ -17,7 +17,7 @@ available everywhere.
 
 Python support follows the PyArrow wheel matrix. The package cannot claim Windows ARM64 or FreeBSD ARM64 support while PyArrow does not publish a compatible wheel for those targets. The Rust and Zig ports do not depend on PyArrow and can be built on those targets.
 
-The support matrix is verified by the test suite. Linux runs the full suite with
+Linux runs the full suite with
 coverage and the benchmark gate. macOS and Windows run the portable suite. The
 `shm` read tests run on Linux only.
 
