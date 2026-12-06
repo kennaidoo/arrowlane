@@ -32,6 +32,14 @@ run() {
   rm -f "$log"
 }
 
+if command -v uv >/dev/null 2>&1; then
+  run lock uv lock --check
+  run package bash scripts/package_check.sh
+else
+  echo "CHECK lock SKIP (uv not on PATH)"
+  echo "CHECK package SKIP (uv not on PATH)"
+fi
+
 run ruff-check "$RUFF" check .
 run ruff-format "$RUFF" format --check .
 run mypy "$MYPY" --strict src tests
