@@ -111,3 +111,18 @@ jobs:
       - run: uv venv --python 3.15
       - run: uv pip install -e ".[dev,server,pandas,polars]"
       - run: uv run --no-sync pytest tests/test_table.py -q
+
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.18"
+          enable-cache: true
+      - run: uv venv --python 3.15
+      - run: bash scripts/package_check.sh
