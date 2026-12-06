@@ -5,6 +5,8 @@ Keep a Changelog, and the project uses semantic versioning.
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-06
+
 ### Added
 
 - `docs/format.md` states the frame layout, lane ids, header keys and limits.
