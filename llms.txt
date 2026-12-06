@@ -11,6 +11,7 @@
 - [docs/ai/api.md](docs/ai/api.md): signatures, errors and limits.
 - [docs/ai/recipes.md](docs/ai/recipes.md): integration patterns.
 - [docs/platforms.md](docs/platforms.md): tested platforms and lane availability.
+- [docs/format.md](docs/format.md): the frame layout, lane ids and limits.
 - [README.md](README.md): product overview.
 - [docs/ADR](docs/ADR): design decisions.
 

@@ -23,6 +23,7 @@ Read CONTRIBUTING.md before changing code.
 
 - `docs/ai/operating-guide.md` for the full development guide.
 - `docs/ai/manifest.json`, `docs/ai/quickstart.md` and `docs/ai/api.md` for the public contract.
+- `docs/format.md` for the frame layout, lane ids and limits.
 - `llms.txt` for the short retrieval entry point.
 
 ## Cross-repository check

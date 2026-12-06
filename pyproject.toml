@@ -67,6 +67,7 @@ packages = ["src/arrowlane"]
 "docs/ai/recipes.md" = "arrowlane/ai/recipes.md"
 "docs/ai/manifest.json" = "arrowlane/ai/manifest.json"
 "docs/platforms.md" = "arrowlane/ai/platforms.md"
+"docs/format.md" = "arrowlane/ai/format.md"
 
 [tool.ruff]
 line-length = 100

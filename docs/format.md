@@ -1,0 +1,51 @@
+# Arrowlane frame format, version 1
+
+A frame is a fixed 38 byte prefix, a canonical JSON header, and an opaque
+payload. A reader must validate the prefix before it trusts or allocates for the
+payload. The payload means nothing without its lane.
+
+## Prefix
+
+| Offset | Bytes | Field |
+|---:|---:|---|
+| 0 | 4 | magic `ALN1` |
+| 4 | 1 | format version, 1 |
+| 5 | 1 | lane id |
+| 6 | 2 | flags |
+| 8 | 8 | payload length |
+| 16 | 8 | uncompressed length |
+| 24 | 8 | row count |
+| 32 | 4 | CRC32 of the payload |
+| 36 | 2 | header length |
+
+The prefix is little endian. The CRC covers the payload only. It detects
+truncation and bit flips. It is not a MAC.
+
+## Lanes
+
+| Lane | Id | Media type |
+|---|---:|---|
+| `json` | 1 | `application/x-ndjson` |
+| `ipc` | 2 | `application/vnd.apache.arrow.stream` |
+| `ipc-zstd` | 3 | `application/vnd.apache.arrow.stream` |
+| `shm` | 4 | `application/vnd.arrowlane.shm` |
+
+`transit` never chooses `shm` without a token.
+
+## Header
+
+The header is UTF-8 JSON with sorted keys and no spaces between tokens. Every
+header carries `schema` (base64 Arrow schema), `ncols` and `producer`. A lane
+may add `codec`, `media_type`, `segment` and `zstd_level`. A chunked frame adds
+`chunk` with `id`, `index` and `last`.
+
+## Limits
+
+| Limit | Bytes |
+|---|---:|
+| header | 65535 |
+| payload | 536870912 |
+| uncompressed | 1073741824 |
+| segment | 536870912 |
+
+A stream may carry at most 1000000 chunks.

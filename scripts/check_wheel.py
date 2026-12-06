@@ -16,6 +16,7 @@ REQUIRED = (
     "arrowlane/ai/quickstart.md",
     "arrowlane/ai/recipes.md",
     "arrowlane/ai/platforms.md",
+    "arrowlane/ai/format.md",
 )
 
 LICENCE_FILES = ("licenses/LICENSE", "licenses/NOTICE")

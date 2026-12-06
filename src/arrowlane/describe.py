@@ -59,6 +59,7 @@ def describe() -> dict[str, object]:
             "api": "docs/ai/api.md",
             "recipes": "docs/ai/recipes.md",
             "platforms": "docs/platforms.md",
+            "format": "docs/format.md",
             "decisions": "docs/ADR",
         },
         "checks": {
