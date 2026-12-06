@@ -5,6 +5,26 @@ Keep a Changelog, and the project uses semantic versioning.
 
 ## Unreleased
 
+### Added
+
+- `docs/format.md` states the frame layout, lane ids, header keys and limits.
+  `tests/test_format_doc.py` compares every value with the encoder, so the
+  document cannot drift.
+- `scripts/check_wheel.py` and `scripts/package_check.sh` prove a built wheel
+  carries the licence, the NOTICE and the agent documents.
+- The CI `package` job builds a wheel and runs that check.
+- `tests/test_golden_payload.py` pins the SHA-256 of the 606 byte payload, so a
+  dependency change fails with one stable number.
+
+### Changed
+
+- The agent manifest and the quickstart install the package from the repository.
+  No PyPI release exists.
+- `scripts/gate.sh` runs `uv lock --check` and the wheel check, so the local gate
+  matches CI.
+- The wheel ships `NOTICE` under `dist-info/licenses`, as Apache-2.0 requires.
+- `docs/platforms.md` no longer claims a test check that does not exist.
+
 ## 0.4.0 - 2026-10-31
 
 ### Added
