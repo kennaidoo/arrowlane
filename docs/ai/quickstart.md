@@ -3,13 +3,13 @@
 ## Install
 
 ```bash
-pip install arrowlane
+pip install "arrowlane @ git+https://github.com/kennaidoo/arrowlane.git"
 ```
 
 Add the server extra only when you serve frames over HTTP:
 
 ```bash
-pip install "arrowlane[server]"
+pip install "arrowlane[server] @ git+https://github.com/kennaidoo/arrowlane.git"
 ```
 
 ## Produce a frame

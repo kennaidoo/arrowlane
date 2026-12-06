@@ -30,7 +30,13 @@ print(decision.lane, len(wire), rows)
 
 ## Install
 
-There is no PyPI release yet. Use a source checkout:
+There is no PyPI release yet. Install from the repository:
+
+```bash
+pip install "arrowlane @ git+https://github.com/kennaidoo/arrowlane.git"
+```
+
+Or use a source checkout:
 
 ```bash
 git clone https://github.com/kennaidoo/arrowlane.git

@@ -43,3 +43,18 @@ def test_ai_python_blocks_compile() -> None:
         text = path.read_text(encoding="utf-8")
         for index, block in enumerate(re.findall(pattern, text, flags=re.DOTALL)):
             compile(block, f"{path.name}:{index}", "exec")
+
+
+INSTALL = "arrowlane @ git+https://github.com/kennaidoo/arrowlane.git"
+INSTALL_SERVER = "arrowlane[server] @ git+https://github.com/kennaidoo/arrowlane.git"
+
+
+def test_install_instructions_match_the_release_state() -> None:
+    manifest = json.loads((ROOT / "docs/ai/manifest.json").read_text(encoding="utf-8"))
+    assert manifest["install"]["pip"] == f'pip install "{INSTALL}"'
+    quickstart = (ROOT / "docs/ai/quickstart.md").read_text(encoding="utf-8")
+    assert f'pip install "{INSTALL}"' in quickstart
+    assert f'pip install "{INSTALL_SERVER}"' in quickstart
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f'pip install "{INSTALL}"' in readme
+    assert "There is no PyPI release yet" in readme

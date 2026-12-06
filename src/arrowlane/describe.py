@@ -29,7 +29,7 @@ def describe() -> dict[str, object]:
         "source": "arrowlane",
         "python_requires": ">=3.14",
         "install": {
-            "pip": "pip install arrowlane",
+            "pip": 'pip install "arrowlane @ git+https://github.com/kennaidoo/arrowlane.git"',
             "extras": ["server", "pandas", "polars", "duckdb", "bench", "dev"],
         },
         "entrypoints": {
