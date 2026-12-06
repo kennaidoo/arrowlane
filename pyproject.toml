@@ -86,6 +86,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "S", "C4", "PT", "RUF"]
 python_version = "3.14"
 strict = true
 files = ["src", "tests"]
+mypy_path = "scripts"
 warn_unreachable = true
 
 [[tool.mypy.overrides]]
