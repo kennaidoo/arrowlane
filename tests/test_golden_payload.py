@@ -8,6 +8,7 @@ reports a mismatch that looks like its own bug.
 from __future__ import annotations
 
 import datetime
+import hashlib
 
 import pyarrow as pa
 
@@ -42,6 +43,14 @@ def fixture_table() -> pa.Table:
             "blob": pa.array([b"\x00\x01\x02"] * 3, type=pa.binary()),
         }
     )
+
+
+GOLDEN_SHA256 = "4d0de5db74e8693d12fa14a7ed38f78cc6440232f94adb847c55143d254cc1b8"
+
+
+def test_golden_payload_has_the_published_digest() -> None:
+    payload = JsonLane().encode(fixture_table()).payload
+    assert hashlib.sha256(payload).hexdigest() == GOLDEN_SHA256
 
 
 def test_golden_payload_is_byte_identical() -> None:
