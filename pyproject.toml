@@ -24,7 +24,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "pyarrow>=26.0.0,<27",
+    "pyarrow>=26.0.0,<28",
     "orjson>=3.10",
     "tzdata>=2024.1; sys_platform == 'win32'",
 ]
