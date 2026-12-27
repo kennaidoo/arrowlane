@@ -18,7 +18,7 @@ floor.
 
 ## Decision
 
-Do not port the data plane to a systems language now. A Zig or Rust JSON encoder
+Do not port the data plane to a systems language now. A compiled JSON encoder
 would improve the compatibility baseline, not the fast path. Profile before any
 port, and treat a JSON encoder as a separate measured project.
 

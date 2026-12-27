@@ -1,9 +1,7 @@
 """Typed NDJSON lane.
 
-This lane exists for compatibility and for the baseline measurement. Values
-that JSON cannot carry are tagged, so a roundtrip keeps timestamps, dates,
-times, decimals, binary and duration intact. The encoder is column-oriented
-and does not build one Python dict per row.
+It is the compatibility baseline. Values that JSON cannot carry are tagged, so a
+roundtrip keeps timestamps, dates, times, decimals, binary and duration intact.
 """
 
 from __future__ import annotations

@@ -1,7 +1,6 @@
 # Contributing
 
-This repository is the Python implementation of arrowlane. The Rust and Zig
-implementations live in separate repositories.
+This repository contains the Python package for arrowlane.
 
 ## Before you start
 

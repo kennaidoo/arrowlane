@@ -13,7 +13,6 @@ Coverage is enforced on Linux, where the POSIX shared-memory tests run.
 - One frame carries its lane id, row count, uncompressed length, CRC32 and Arrow schema.
 - `transit` chooses JSON, IPC, IPC with zstd, or POSIX shared memory from table shape and topology.
 - Chunk streams keep one chunk in flight, so a slow reader applies backpressure.
-- The frame is readable by the Rust implementation of the same format.
 
 ## Quick start
 
@@ -78,9 +77,7 @@ full matrix and live check commands are in [docs/platforms.md](docs/platforms.md
 
 ## Performance
 
-The maintained cross-language record is
-[docs/docker-benchmark.md](docs/docker-benchmark.md). Run `python bench/verify.py`
-locally before quoting a performance claim.
+Run `python bench/verify.py` locally before quoting a performance claim.
 
 ## Documentation
 
@@ -89,7 +86,6 @@ locally before quoting a performance claim.
 - [docs/ai/operating-guide.md](docs/ai/operating-guide.md): development rules and invariants.
 - [docs/platforms.md](docs/platforms.md): platform and lane matrix.
 - [docs/format.md](docs/format.md): the frame layout, lane ids and limits.
-- [docs/docker-benchmark.md](docs/docker-benchmark.md): current cross-language benchmark.
 - [docs/ADR](docs/ADR): design decisions.
 - [llms.txt](llms.txt): short entry point for retrieval tools.
 
