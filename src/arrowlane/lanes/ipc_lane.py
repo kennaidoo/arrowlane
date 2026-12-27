@@ -37,8 +37,7 @@ def decode_ipc(raw: bytes) -> pa.Table:
 def check_dictionary_policy(schema: pa.Schema) -> None:
     """Reject a dictionary outside the subset frame format 1 defines.
 
-    int32 indices, unordered, utf8 or binary values. The C++ reader enforces the
-    same rule, so a frame outside it would be written here and refused there.
+    int32 indices, unordered, utf8 or binary values.
     """
     for field in schema:
         kind = field.type

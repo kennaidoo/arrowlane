@@ -5,16 +5,6 @@ OPT_PASSTHROUGH_DATETIME, so dates, times and timestamps reach the default hook
 and are tagged, then splits the outer JSON array into NDJSON. It is used only
 when every field is a scalar and no top-level string contains the split marker.
 Nested columns and unsafe strings use the per-row fallback.
-
-The fast path builds one dict per row through Table.to_pylist. That call is about
-sixty percent of the encode cost at 200,000 rows, so this module is row-oriented
-in practice.
-
-A column-oriented encoder was written and measured on 2026-10-31. It produced
-identical bytes and took 4,475 ms against 2,338 ms for this path, because
-materialising each column and joining one bytes object per field costs more than
-letting orjson walk the row list. It was reverted. Do not write it again without
-a vectorised formatter that avoids the per-field concatenation.
 """
 
 from __future__ import annotations

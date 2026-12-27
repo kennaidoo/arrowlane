@@ -31,14 +31,13 @@ Keep a Changelog, and the project uses semantic versioning.
 
 ### Added
 
-- Containerized three-way benchmark for Python, Rust and Zig on the canonical
-  eight-column fixture at 200,000 rows.
+- Containerized benchmark on the canonical eight-column fixture at 200,000 rows.
 - Docker images, Compose services and a result driver under
   `bench/containers/`.
-- `tests/test_dictionary_interop.py` reads a stream written by the C++ port when
-  `ARROWLANE_CPP_DICT` names it, and skips otherwise.
-- `tests/test_golden_payload.py` pins the 606 byte json payload that the C++ suite
-  also pins, so a dependency upgrade fails here first.
+- `tests/test_dictionary_interop.py` reads a dictionary stream from the path in
+  `ARROWLANE_CPP_DICT` when it is set, and skips otherwise.
+- `tests/test_golden_payload.py` pins the 606 byte json payload, so a dependency
+  upgrade fails here first.
 - `docs/platforms.md` records why the checksum needs no arm64 work: `zlib.crc32`
   already uses the ARM CRC32 instructions through the C library.
 
@@ -50,10 +49,10 @@ Keep a Changelog, and the project uses semantic versioning.
 - The `ipc` lane rejects a dictionary column outside the format subset: indices
   must be int32, the dictionary must be unordered, and values must be utf8 or
   binary. A frame that used to encode with an ordered dictionary or a wider index
-  now raises `FrameError`, which matches the C++ reader.
+  now raises `FrameError`.
 - Document Linux arm64 and Apple silicon support.
-- Document Windows arm64 and FreeBSD arm64 as unsupported for Python because
-  the PyArrow wheel and port versions do not match.
+- Document Windows arm64 and FreeBSD arm64 as unsupported because PyArrow
+  publishes no compatible wheel for those targets.
 - The security policy uses best-effort review without fixed-day targets.
 
 ## 0.3.1 - 2026-10-29
