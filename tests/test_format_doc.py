@@ -94,3 +94,10 @@ def test_limits_match_the_code() -> None:
         "segment": MAX_SEGMENT_BYTES,
     }
     assert text.count(f"at most {MAX_CHUNKS} chunks") == 1
+
+
+def test_reader_equality_rule_is_documented() -> None:
+    section = _section(DOC.read_text(encoding="utf-8"), "Readers and equality")
+    assert "compares the header schema by parsed fields" in section
+    assert "not part of the contract" in section
+    assert "It does not cover the whole frame." in section
