@@ -1,4 +1,4 @@
-"""Command line interface: select and version."""
+"""Command line interface: select, pack, unpack, describe and version."""
 
 from __future__ import annotations
 
@@ -6,12 +6,16 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from . import __version__
 from .costmodel import load, load_default
 from .describe import describe
 from .errors import ArrowLaneError
+from .fixture import fixture_table
+from .frame import decode_frame
 from .select import Topology, Workload, select_plan
+from .transit import pack, unpack
 
 
 def _build() -> argparse.ArgumentParser:
@@ -33,7 +37,43 @@ def _build() -> argparse.ArgumentParser:
         "describe", help="print the machine-readable capability manifest"
     )
     describe_parser.add_argument("--indent", type=int, default=2)
+
+    pack_parser = sub.add_parser("pack", help="pack the fixture table into a frame")
+    pack_parser.add_argument("--lane", choices=["json", "ipc", "ipc-zstd"], default="json")
+    pack_parser.add_argument("--rows", type=int, default=500)
+    pack_parser.add_argument("--out", required=True)
+
+    unpack_parser = sub.add_parser("unpack", help="read a frame and print its summary")
+    unpack_parser.add_argument("path")
+    unpack_parser.add_argument("--json", action="store_true", dest="as_json")
     return parser
+
+
+def _pack(args: argparse.Namespace) -> int:
+    try:
+        wire = pack(fixture_table(args.rows), lane=args.lane)
+        Path(args.out).write_bytes(wire)
+    except (ArrowLaneError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _unpack(args: argparse.Namespace) -> int:
+    try:
+        raw = Path(args.path).read_bytes()
+        frame = decode_frame(raw)
+        table = unpack(raw)
+    except (ArrowLaneError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.as_json:
+        print(
+            json.dumps({"lane": frame.lane, "rows": table.num_rows, "columns": table.num_columns})
+        )
+    else:
+        print(f"lane={frame.lane} rows={table.num_rows} columns={table.num_columns}")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -42,6 +82,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "describe":
         print(json.dumps(describe(), indent=args.indent))
         return 0
+    if args.command == "pack":
+        return _pack(args)
+    if args.command == "unpack":
+        return _unpack(args)
     try:
         model = load(args.model) if args.model else load_default()
         allowed = (
