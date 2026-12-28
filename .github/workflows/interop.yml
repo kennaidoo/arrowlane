@@ -90,11 +90,10 @@ jobs:
           uv venv --python 3.15
           uv pip install -e ".[dev]"
 
-      - name: Wire check, arrowlane-cpp
-        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-cpp/build/arrowlane-cpp
-      - name: Wire check, arrowlane-c23
-        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-c23/build/aln
-      - name: Wire check, arrowlane-rust
-        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-rust/target/release/arrowlane
-      - name: Wire check, arrowlane-zig
-        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-zig/zig-out/bin/arrowlane-zig
+      - name: Conformance matrix
+        run: >
+          uv run --no-sync python interop/check_matrix.py
+          --exe cpp=siblings/arrowlane-cpp/build/arrowlane-cpp
+          --exe c23=siblings/arrowlane-c23/build/aln
+          --exe rust=siblings/arrowlane-rust/target/release/arrowlane
+          --exe zig=siblings/arrowlane-zig/zig-out/bin/arrowlane-zig

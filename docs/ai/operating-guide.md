@@ -37,7 +37,7 @@ uv pip install -e ".[dev,server]"
 | `src/arrowlane/describe.py` | Machine-readable manifest |
 | `tests/` | One file per module, plus fuzz and repo hygiene |
 | `bench/` | Probe, calibration, gate |
-| `interop/` | Wire check run against the other implementations in CI |
+| `interop/` | Conformance matrix run against the other implementations in CI |
 | `docs/ADR/` | Design decisions |
 
 ## Invariants
