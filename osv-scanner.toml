@@ -1,0 +1,19 @@
+[[IgnoredVulns]]
+id = "PYSEC-2026-4403"
+effectiveUntil = 2027-06-30
+reason = "orjson 3.13.0 is the newest release and has no fixed version yet."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4404"
+effectiveUntil = 2027-06-30
+reason = "orjson 3.13.0 is the newest release and has no fixed version yet."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4405"
+effectiveUntil = 2027-06-30
+reason = "orjson 3.13.0 is the newest release and has no fixed version yet."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4406"
+effectiveUntil = 2027-06-30
+reason = "orjson 3.13.0 is the newest release and has no fixed version yet."
