@@ -1,0 +1,22 @@
+name: orjson watch
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for an orjson release newer than 3.13.0
+        run: |
+          latest=$(curl -fsSL https://pypi.org/pypi/orjson/json | python3 -c 'import json, sys; print(json.load(sys.stdin)["info"]["version"])')
+          echo "latest orjson: $latest"
+          if [ "$latest" != "3.13.0" ]; then
+            echo "::error::orjson $latest is newer than 3.13.0; drop the four PYSEC ignores in ci.yml and osv-scanner.toml"
+            exit 1
+          fi
