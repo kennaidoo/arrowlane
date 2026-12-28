@@ -66,3 +66,23 @@ def test_describe_is_json(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == 0
     assert payload["package_version"] == __version__
     assert {lane["name"] for lane in payload["lanes"]} == {"json", "ipc", "ipc-zstd", "shm"}
+
+
+def test_pack_writes_a_frame(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = tmp_path / "fixture.aln"
+    code = main(["pack", "--lane", "ipc", "--rows", "5", "--out", str(out)])
+    assert code == 0
+    assert out.read_bytes()[:4] == b"ALN1"
+    code = main(["unpack", str(out), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert payload == {"lane": "ipc", "rows": 5, "columns": 8}
+
+
+def test_unpack_refuses_a_bad_magic(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    bad = tmp_path / "bad.aln"
+    bad.write_bytes(b"XXXX" + bytes(34))
+    code = main(["unpack", str(bad)])
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.err.startswith("error:")
