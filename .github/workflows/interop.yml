@@ -66,8 +66,9 @@ jobs:
           cmake --build build
 
       - name: Build arrowlane-c23
-        working-directory: siblings/arrowlane-c23
-        run: make CC=gcc-14
+        run: >
+          docker run --rm -v "$PWD/siblings/arrowlane-c23:/src" -w /src gcc:15
+          bash -c "apt-get update && apt-get install --yes --no-install-recommends libzstd-dev && make"
 
       - uses: dtolnay/rust-toolchain@1.99.1
       - name: Build arrowlane-rust
