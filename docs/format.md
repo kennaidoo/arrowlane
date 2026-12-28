@@ -49,3 +49,14 @@ may add `codec`, `media_type`, `segment` and `zstd_level`. A chunked frame adds
 | segment | 536870912 |
 
 A stream may carry at most 1000000 chunks.
+
+## Readers and equality
+
+A reader must accept a frame from any producer when the reader supports its
+lane. A reader compares the header schema by parsed fields: names, types,
+nullability and metadata. The base64 text and the FlatBuffer layout of the
+schema differ between producers and are not part of the contract.
+
+Byte identity covers the 38 byte prefix fields and the CRC32 algorithm.
+It does not cover the whole frame. Payload bytes, payload length and the header
+producer string are lane and producer specific.
