@@ -1,0 +1,99 @@
+name: interop
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interop:
+    name: interop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.18"
+          enable-cache: true
+
+      - name: Check out arrowlane-cpp
+        uses: actions/checkout@v5
+        with:
+          repository: kennaidoo/arrowlane-cpp
+          path: siblings/arrowlane-cpp
+          persist-credentials: false
+      - name: Check out arrowlane-c23
+        uses: actions/checkout@v5
+        with:
+          repository: kennaidoo/arrowlane-c23
+          path: siblings/arrowlane-c23
+          persist-credentials: false
+      - name: Check out arrowlane-rust
+        uses: actions/checkout@v5
+        with:
+          repository: kennaidoo/arrowlane-rust
+          path: siblings/arrowlane-rust
+          persist-credentials: false
+      - name: Check out arrowlane-zig
+        uses: actions/checkout@v5
+        with:
+          repository: kennaidoo/arrowlane-zig
+          path: siblings/arrowlane-zig
+          persist-credentials: false
+
+      - name: Install the C and C++ toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends g++-14 ninja-build libzstd-dev
+
+      - name: Build arrowlane-cpp
+        working-directory: siblings/arrowlane-cpp
+        run: |
+          bash tools/fetch-zstd.sh
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+          cmake --build build
+
+      - name: Build arrowlane-c23
+        working-directory: siblings/arrowlane-c23
+        run: make
+
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Build arrowlane-rust
+        working-directory: siblings/arrowlane-rust
+        run: cargo build --release
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.18.0-dev.828+9da287565
+          mirror: https://pkg.alexrp.com/zig
+      - name: Build arrowlane-zig
+        working-directory: siblings/arrowlane-zig
+        run: |
+          bash tools/fetch-zstd.sh
+          zig build -Doptimize=ReleaseSafe
+
+      - name: Python package
+        run: |
+          uv venv --python 3.15
+          uv pip install -e ".[dev]"
+
+      - name: Wire check, arrowlane-cpp
+        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-cpp/build/arrowlane-cpp
+      - name: Wire check, arrowlane-c23
+        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-c23/build/aln
+      - name: Wire check, arrowlane-rust
+        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-rust/target/release/arrowlane
+      - name: Wire check, arrowlane-zig
+        run: uv run --no-sync python interop/check_wire.py --exe siblings/arrowlane-zig/zig-out/bin/arrowlane-zig
