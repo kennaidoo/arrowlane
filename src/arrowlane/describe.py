@@ -67,6 +67,5 @@ def describe() -> dict[str, object]:
             "tests": "python -m pytest -q",
             "bench": "python bench/verify.py",
             "memory": "python bench/memory_probe.py",
-            "demo": "bash demo/verify.sh",
         },
     }

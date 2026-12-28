@@ -25,4 +25,3 @@
 - `bash scripts/gate.sh`
 - `arrowlane describe --indent 0`
 - `python bench/verify.py`
-- `bash demo/verify.sh`
