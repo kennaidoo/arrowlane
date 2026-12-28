@@ -83,6 +83,8 @@ Commit the model, `bench/baseline.json` and any test changes together.
 ## Agent surface
 
 - `arrowlane describe --indent 0` prints the capability manifest.
+- `arrowlane pack --lane L --rows N --out FILE` writes the fixture frame.
+- `arrowlane unpack FILE --json` prints lane, rows and columns.
 - `docs/ai/manifest.json` is generated from `describe()` and tested for equality.
 - `docs/ai/quickstart.md`, `docs/ai/api.md` and `docs/ai/recipes.md` are the
   integration references. Their Python blocks are compiled by the test suite.
