@@ -17,3 +17,8 @@ reason = "orjson 3.13.0 is the newest release and has no fixed version yet."
 id = "PYSEC-2026-4406"
 effectiveUntil = 2027-06-30
 reason = "orjson 3.13.0 is the newest release and has no fixed version yet."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-03-31
+reason = "chrono is unmaintained with no fixed release; the json lane uses it for date and timestamp text only."
