@@ -509,7 +509,7 @@ int bench_command(std::int64_t rows, int repeats, bool as_json, bool machine) {
             auto decoded_frame = arrowlane::decode_frame(
                 std::span<const std::byte>(bytes->data(), bytes->size()));
             if (!decoded_frame) return fail(decoded_frame.error());
-            auto decoded = arrowlane::decode_lane(*decoded_frame);
+            auto decoded = arrowlane::decode_lane(std::move(*decoded_frame));
             if (!decoded) return fail(decoded.error());
             const auto decoded_at = std::chrono::steady_clock::now();
             sink += decoded->rows();

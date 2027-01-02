@@ -84,10 +84,35 @@ Result<RecordBatch> detail::decode_ipc_lane(const Frame& frame,
     auto header_ok = detail::check_frame_schema(frame.header, batch->schema);
     if (!header_ok) return std::unexpected(header_ok.error());
     if (static_cast<std::uint64_t>(batch->rows()) != frame.rows) {
-        return std::unexpected(
-            make_error(Code::Frame, "frame rows do not match the payload"));
+      return std::unexpected(
+          make_error(Code::Frame, "frame rows do not match the payload"));
     }
     return batch;
+}
+
+Result<RecordBatch> detail::decode_ipc_lane(Frame &&frame,
+                                            std::size_t max_uncompressed) {
+  if (frame.uncompressed_len != frame.payload.size()) {
+    return std::unexpected(make_error(
+        Code::Frame, "frame declares a different uncompressed length"));
+  }
+  if (frame.payload.size() > max_uncompressed) {
+    return std::unexpected(
+        make_error(Code::OversizeFrame,
+                   "payload " + std::to_string(frame.payload.size()) +
+                       " exceeds " + std::to_string(max_uncompressed)));
+  }
+  auto batch = decode_ipc_owned(std::move(frame.payload), max_uncompressed);
+  if (!batch)
+    return std::unexpected(batch.error());
+  auto header_ok = detail::check_frame_schema(frame.header, batch->schema);
+  if (!header_ok)
+    return std::unexpected(header_ok.error());
+  if (static_cast<std::uint64_t>(batch->rows()) != frame.rows) {
+    return std::unexpected(
+        make_error(Code::Frame, "frame rows do not match the payload"));
+  }
+  return batch;
 }
 
 Result<RecordBatch> unpack_view(const FrameView& view,

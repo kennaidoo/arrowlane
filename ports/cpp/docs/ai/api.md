@@ -31,7 +31,12 @@ arrowlane::Result<arrowlane::Frame> encode_lane(LaneId lane, const RecordBatch& 
                                                 const LaneOptions& options = {});
 arrowlane::Result<arrowlane::RecordBatch> decode_lane(const Frame& frame,
                                                       const LaneOptions& options = {});
+arrowlane::Result<arrowlane::RecordBatch> decode_lane(Frame&& frame,
+                                                      const LaneOptions& options = {});
 ```
+
+The `Frame&&` overload consumes the frame. The ipc lane moves the payload
+buffer into the decoded columns instead of copying it.
 
 `LaneOptions` carries `level` for zstd, and `token` plus `directory` for shm.
 The shm lane refuses to encode without a token of at least 16 characters.

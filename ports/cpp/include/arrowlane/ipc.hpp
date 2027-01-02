@@ -45,6 +45,12 @@ struct IpcLayout {
     std::span<const std::byte> stream,
     std::size_t max_uncompressed = kMaxUncompressedBytes);
 
+// Decodes a stream the caller owns: the vector becomes the buffer owner, so
+// the bytes are not copied.
+[[nodiscard]] Result<RecordBatch>
+decode_ipc_owned(std::vector<std::byte> &&stream,
+                 std::size_t max_uncompressed = kMaxUncompressedBytes);
+
 // Decodes without copying the body. `owner` must be the vector that `stream`
 // points into and `base` the offset of `stream` inside it.
 [[nodiscard]] Result<RecordBatch> decode_ipc_view(

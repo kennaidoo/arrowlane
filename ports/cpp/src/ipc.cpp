@@ -868,4 +868,12 @@ Result<RecordBatch> decode_ipc(std::span<const std::byte> stream,
                            0, max_uncompressed);
 }
 
+Result<RecordBatch> decode_ipc_owned(std::vector<std::byte> &&stream,
+                                     std::size_t max_uncompressed) {
+  auto owner =
+      std::make_shared<const std::vector<std::byte>>(std::move(stream));
+  return decode_ipc_view(
+      std::span<const std::byte>(owner->data(), owner->size()), owner, 0,
+      max_uncompressed);
+}
 }

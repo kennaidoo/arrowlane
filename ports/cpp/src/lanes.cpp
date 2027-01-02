@@ -46,6 +46,15 @@ Result<RecordBatch> decode_lane(const Frame& frame, const LaneOptions& options,
     return std::unexpected(make_error(Code::UnknownLane, "unknown lane"));
 }
 
+Result<RecordBatch> decode_lane(Frame &&frame, const LaneOptions &options,
+                                std::size_t max_uncompressed) {
+  if (frame.headroom != 0 || frame.lane != LaneId::Ipc) {
+    return decode_lane(static_cast<const Frame &>(frame), options,
+                       max_uncompressed);
+  }
+  return detail::decode_ipc_lane(std::move(frame), max_uncompressed);
+}
+
 std::vector<std::string_view> lane_names() {
     return {"json", "ipc", "ipc-zstd", "shm"};
 }
