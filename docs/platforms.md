@@ -1,34 +1,26 @@
 # Platforms
 
-arrowlane requires Python 3.14 or newer. The portable lanes run on Linux, macOS
-and Windows. The `shm` lane is a POSIX shared memory accelerator and is not
-available everywhere.
+arrowlane requires Python 3.14 or newer. Linux x86_64 and Linux aarch64 are
+supported. The `shm` lane uses POSIX shared memory on Linux.
 
-## Support matrix
+### Support matrix
 
 | Host | Architecture | Python | Notes |
-|---|---|---|---|---|
+|---|---|---|---|
 | Linux | x86_64 | Supported | Full `shm` lane |
 | Linux | aarch64 | Supported | PyArrow `manylinux_2_28_aarch64` or `musllinux_1_2_aarch64` |
-| macOS | arm64 Apple silicon | Supported | PyArrow `macosx_12_0_arm64`; `shm` needs `ARROWLAND_SHM_DIR` |
-| Windows | x86_64 | Supported | `shm` unavailable |
-| Windows | aarch64 | Unsupported | PyArrow has no `win_arm64` wheel |
-| FreeBSD 15 | aarch64 | Unsupported | PyArrow port is 24.0.0 and Python 3.11 only |
 
-Python support follows the PyArrow wheel matrix. The package cannot claim Windows ARM64 or FreeBSD ARM64 support while PyArrow does not publish a compatible wheel for those targets.
+Python support follows the PyArrow wheel matrix. Linux runs the full suite with
+coverage and the benchmark gate.
 
-Linux runs the full suite with
-coverage and the benchmark gate. macOS and Windows run the portable suite. The
-`shm` read tests run on Linux only.
+### Lanes by platform
 
-## Lanes by platform
-
-| Lane | Linux | macOS | Windows | Notes |
-|---|---|---|---|---|
-| `json` | yes | yes | yes | Portable |
-| `ipc` | yes | yes | yes | Portable |
-| `ipc-zstd` | yes | yes | yes | `compression.zstd`, Python 3.14 or newer |
-| `shm` | yes | conditional | no | POSIX only; see below |
+| Lane | Linux | Notes |
+|---|---|---|
+| `json` | yes | Portable |
+| `ipc` | yes | Portable |
+| `ipc-zstd` | yes | `compression.zstd`, Python 3.14 or newer |
+| `shm` | yes | POSIX shared memory in `/dev/shm` |
 
 ### Linux
 
@@ -40,43 +32,15 @@ Python 3.15 on glibc Linux needs glibc 2.39 or newer. The CPython 3.15
 use Debian trixie or newer, or build `orjson` from source. Python 3.14 has
 older manylinux wheels and does not have this floor.
 
-### macOS
+### Architectures
 
-macOS has POSIX shared memory but no `/dev/shm`. Set `ARROWLAND_SHM_DIR` to a
-memory backed directory to enable the lane. A disk backed directory is a file
-lane, not shared memory. `available_names()` omits `shm` until the directory is
-configured and ready.
+The package depends on pyarrow wheels. Pyarrow publishes wheels for x86_64
+Linux and aarch64 Linux. Other architectures work only when pyarrow publishes
+a compatible wheel for them.
 
-### Windows
+### How to check the live platform
 
-The `shm` lane is not available. Windows cannot unlink a file name while a
-mapping is open, which the zero copy read path requires. `available_names()`
-omits the lane. The portable lanes work.
-
-## Architectures
-
-The package depends on pyarrow wheels. Wheels are published for x86_64 Linux,
-x86_64 Windows and macOS arm64. Other architectures work only when pyarrow
-publishes a compatible wheel for them.
-
-## How to check the live platform
-
-```bash
-arrowlane describe --indent 0
-python -c "from arrowlane.lanes import available_names; print(available_names())"
-```
+Run `arrowlane describe --indent 0` and `python -c "from arrowlane.lanes import available_names; print(available_names())"`.
 
 `describe()` lists every registered lane and its requirement. `available_names()`
 lists the lanes that this host can serve now.
-
-## Limits
-
-The Python floor is 3.14 because the package uses `compression.zstd` and
-`uuid.uuid7()` from the standard library. Lowering the floor would add a zstd
-dependency and a UUIDv7 shim. That is a separate decision.
-
-## The checksum on arm64
-
-`frame.py` computes the frame checksum with `zlib.crc32`. On aarch64 the C library
-maps that call onto the CRC32 instructions, so the checksum already runs at
-hardware speed on Graviton and on Apple silicon, with no code in this package.
