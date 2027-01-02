@@ -38,7 +38,7 @@ for src in "$ROOT"/src/*.cpp; do
 done
 
 FLAGS=(-std=c++23 -DAL_HAVE_ZSTD=1 -DAL_BUILD_TYPE='"Release"'
-       -DAL_FIXTURE_DIR="\"$ROOT/test/fixtures\""
+       -DAL_FIXTURE_DIR="\"$ROOT/../../spec/fixtures\""
        -DAL_DICT_OUT="\"$OUT/dict_cpp.arrows\""
        -DZSTD_LEGACY_SUPPORT=0 -DZSTD_MULTITHREAD_SUPPORT=0 -DZSTD_DISABLE_ASM=1
        -I"$ROOT/include" -I"$ROOT/src" -I"$ROOT/test" -I"$ZSTD" -pthread)

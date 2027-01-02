@@ -142,7 +142,7 @@ AL_TEST(ipc_roundtrip) {
 }
 
 AL_TEST(ipc_reads_a_pyarrow_stream) {
-    const auto bytes = read_fixture("pyarrow_3row.aln");
+    const auto bytes = read_fixture("fixture3.ipc");
     AL_REQUIRE(!bytes.empty());
     auto decoded = arrowlane::decode_ipc(bytes);
     if (!decoded) {
