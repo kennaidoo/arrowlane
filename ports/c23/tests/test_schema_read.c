@@ -22,7 +22,7 @@ static void load_schema(const char *path, unsigned char *out, size_t cap, size_t
 void test_schema_decode_golden(void) {
     unsigned char message[1024];
     size_t message_len = 0;
-    load_schema("tests/fixtures/golden3.schema", message, sizeof message, &message_len);
+    load_schema("../../spec/fixtures/golden3.schema", message, sizeof message, &message_len);
     CHECK(message_len == 480);
     CHECK(message[0] == 0xFFu && message[4] == 0xD8u && message[5] == 0x01u);
 

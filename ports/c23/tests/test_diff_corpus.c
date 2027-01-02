@@ -3,15 +3,15 @@
 #include "aln.h"
 
 static const unsigned char kCase484[] = {
-#embed "fixtures/mutations/484.aln"
+#embed "../../../spec/fixtures/mutations/484.aln"
 };
 
 static const unsigned char kCase620[] = {
-#embed "fixtures/mutations/620.aln"
+#embed "../../../spec/fixtures/mutations/620.aln"
 };
 
 static const unsigned char kCase636[] = {
-#embed "fixtures/mutations/636.aln"
+#embed "../../../spec/fixtures/mutations/636.aln"
 };
 
 static bool frame_schema(const unsigned char *wire, size_t len,

@@ -9,7 +9,7 @@ This report covers the allocation, performance and fixture checks.
 
 | Item | Value |
 |---|---|
-| Kernel | `7.3.6-11-omarchy` |
+| Kernel | `7.3.11-2-omarchy` |
 | gcc | `gcc (GCC) 16.2.1 20260810` |
 | clang | `clang version 23.1.5` |
 | libzstd | `1.6.0` |
@@ -24,12 +24,12 @@ This report covers the allocation, performance and fixture checks.
 | cli | `bash tests/test_cli.sh` | `RESULT: PASS cli` | PASS |
 | shm round trip | `./build/aln shm-roundtrip --rows 500` | `RESULT: PASS shm rows=500` | PASS |
 | performance gate | `python3 scripts/perf_gate.py bench/baseline.json build/bench-current.json` | `RESULT: PASS perf=within-budget` | PASS |
-| fixture golden3.payload | `sha256sum tests/fixtures/golden3.payload` | `4d0de5db74e8693d12fa14a7ed38f78cc6440232f94adb847c55143d254cc1b8` | PASS |
-| fixture golden3.frame | `sha256sum tests/fixtures/golden3.frame` | `978581e0043783e7433fd500f22d02a68ac434be77f8a30f7bed5d0fcf08f1a7` | PASS |
-| fixture golden3.schema | `sha256sum tests/fixtures/golden3.schema` | `0024b8cd13d321ddb22799756400195e37846fbfdeb04234cd4bdf805ed67759` | PASS |
-| fixture float_corpus.txt | `sha256sum tests/fixtures/float_corpus.txt` | `20c69a7fed0dc069ec85f095723b8dfe6a3ac201fda137e95b0f8d5398af9de2` | PASS |
-| fixture string_corpus.txt | `sha256sum tests/fixtures/string_corpus.txt` | `f18fd5c8b65f96dc28db345a03feb4763afa9d7505bf230bfa71da8c25e1225d` | PASS |
-| fixture fixture3.ipc | `sha256sum tests/fixtures/fixture3.ipc` | `71ac4f8efc850adea379b7e370854e35c038275562a0f6a7a439233d8fe3e520` | PASS |
+| fixture golden3.payload | `sha256sum ../../spec/fixtures/golden3.payload` | `4d0de5db74e8693d12fa14a7ed38f78cc6440232f94adb847c55143d254cc1b8` | PASS |
+| fixture golden3.frame | `sha256sum ../../spec/fixtures/golden3.frame` | `978581e0043783e7433fd500f22d02a68ac434be77f8a30f7bed5d0fcf08f1a7` | PASS |
+| fixture golden3.schema | `sha256sum ../../spec/fixtures/golden3.schema` | `0024b8cd13d321ddb22799756400195e37846fbfdeb04234cd4bdf805ed67759` | PASS |
+| fixture float_corpus.txt | `sha256sum ../../spec/fixtures/float_corpus.txt` | `20c69a7fed0dc069ec85f095723b8dfe6a3ac201fda137e95b0f8d5398af9de2` | PASS |
+| fixture string_corpus.txt | `sha256sum ../../spec/fixtures/string_corpus.txt` | `f18fd5c8b65f96dc28db345a03feb4763afa9d7505bf230bfa71da8c25e1225d` | PASS |
+| fixture fixture3.ipc | `sha256sum ../../spec/fixtures/fixture3.ipc` | `71ac4f8efc850adea379b7e370854e35c038275562a0f6a7a439233d8fe3e520` | PASS |
 
 ## Fixtures
 

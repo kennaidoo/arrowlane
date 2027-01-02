@@ -4,7 +4,7 @@
 
 void test_json_lane_golden_3_rows(void) {
     static const unsigned char kPayload[] = {
-#embed "fixtures/golden3.payload"
+#embed "../../../spec/fixtures/golden3.payload"
     };
     struct aln_fixture fixture = {0};
     CHECK(aln_fixture_build(3, &fixture) == ALN_OK);

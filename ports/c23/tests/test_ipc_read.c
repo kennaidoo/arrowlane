@@ -7,7 +7,7 @@
 #include <stdlib.h>
 
 void test_ipc_read_golden(void) {
-    FILE *file = fopen("tests/fixtures/fixture3.ipc", "rb");
+    FILE *file = fopen("../../spec/fixtures/fixture3.ipc", "rb");
     CHECK(file != nullptr);
     if (file == nullptr) {
         return;
@@ -26,7 +26,7 @@ void test_ipc_read_golden(void) {
     CHECK(decoded.table.rows == 3);
     for (int index = 0; index < 8; ++index) {
         CHECK(aln_column_digest(&decoded.table.cols[index], 3) ==
-              file_digest("tests/fixtures/digests_3.txt", index));
+              file_digest("../../spec/fixtures/digests_3.txt", index));
     }
     aln_owned_table_free(&decoded);
     aln_schema_free(&schema);

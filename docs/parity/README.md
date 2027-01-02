@@ -37,7 +37,7 @@ Capability matrix across the five implementations at the pinned commits. Per-por
 - Cost model: python, cpp, rust and zig hold a gain table; c23 has none.
 - Rust has no fuzz target found.
 - c23 has no docs/ai/manifest.json.
-- Fixture copies: cpp tests read spec/fixtures; c23 tests still carry their own fixtures under tests/fixtures.
+- Fixture copies: cpp and c23 tests read spec/fixtures; the per-port copies are gone.
 
 ## Files
 

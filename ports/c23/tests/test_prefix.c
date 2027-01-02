@@ -4,7 +4,7 @@
 
 void test_prefix_golden(void) {
     static const unsigned char kFrame[] = {
-#embed "fixtures/golden3.frame"
+#embed "../../../spec/fixtures/golden3.frame"
     };
     const struct aln_frame frame = {
         .lane = ALN_LANE_JSON,

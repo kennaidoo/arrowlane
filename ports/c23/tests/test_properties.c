@@ -62,7 +62,7 @@ void test_property_base64_inverse(void) {
 }
 
 void test_property_float_round_trip(void) {
-    FILE *file = fopen("tests/fixtures/float_corpus.txt", "rb");
+    FILE *file = fopen("../../spec/fixtures/float_corpus.txt", "rb");
     CHECK(file != nullptr);
     if (file == nullptr) {
         return;

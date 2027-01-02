@@ -28,7 +28,7 @@ void test_json_string_utf8_passes_through(void) {
 void test_json_string_corpus(void) {
     /* Each line is the hex of the raw bytes, one space, then the exact literal
      * the reference writes. An empty hex field means an empty input. */
-    FILE *file = fopen("tests/fixtures/string_corpus.txt", "rb");
+    FILE *file = fopen("../../spec/fixtures/string_corpus.txt", "rb");
     CHECK(file != nullptr);
     if (file == nullptr) {
         return;
