@@ -39,6 +39,33 @@ header carries `schema` (base64 Arrow schema), `ncols` and `producer`. A lane
 may add `codec`, `media_type`, `segment` and `zstd_level`. A chunked frame adds
 `chunk` with `id`, `index` and `last`.
 
+## JSON lane
+
+The payload is NDJSON: one JSON object per row, with no trailing newline.
+
+- A null value is `null`.
+- A date is `{"$":"date","v":"2026-01-01"}`.
+- A decimal is `{"$":"dec","v":"12.34"}`.
+- A timestamp is `{"$":"ts","v":"2026-10-28T12:00:00+00:00"}`.
+- A binary value is `{"$":"bin","v":"AAEC"}`.
+- A float uses the shortest representation that round trips to the same
+  binary64 value.
+
+The schema in the header tells the reader how to revive the tagged values.
+
+## Chunked frames
+
+A chunk stream is a concatenation of complete frames.
+
+- The `chunk` object is the first header key.
+- The chunk id is 32 lowercase hex characters and the same for every chunk in
+  the stream.
+- Chunk indexes start at 0 and have no gaps.
+- Exactly one chunk has `"last":true`; no chunk follows it.
+- One lane serves the whole stream.
+- A chunk payload over the payload limit is split in half. A single row that
+  does not fit is an error.
+
 ## Limits
 
 | Limit | Bytes |
