@@ -66,13 +66,12 @@ The integration patterns are in [docs/ai/recipes.md](docs/ai/recipes.md).
 
 - This is a transport frame, not a server. It is not a replacement for Arrow Flight or an RPC framework.
 - CRC32 detects truncation and bit flips. It is not a MAC.
-- The `shm` lane is POSIX only. macOS needs `ARROWLAND_SHM_DIR` pointing at a memory-backed directory.
+- The `shm` lane is POSIX only and is supported on Linux only.
 - Python 3.15 on glibc Linux needs glibc 2.39 or newer for the `orjson` wheel.
-- Windows ARM64 and FreeBSD ARM64 are not supported by the Python package because PyArrow has no compatible wheel.
 
 ## Platforms
 
-Linux x86_64, Linux aarch64, macOS arm64 and Windows x86_64 are supported. The
+Linux x86_64 and Linux aarch64 are supported. The
 full matrix and live check commands are in [docs/platforms.md](docs/platforms.md).
 
 ## Performance

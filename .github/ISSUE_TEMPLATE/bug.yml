@@ -35,7 +35,7 @@ body:
     id: platform
     attributes:
       label: Platform
-      placeholder: Linux x86_64, macOS arm64, Windows x86_64
+      placeholder: Linux x86_64, Linux aarch64
     validations:
       required: true
   - type: textarea
