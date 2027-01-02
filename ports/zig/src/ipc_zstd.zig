@@ -7,6 +7,7 @@ const std = @import("std");
 const fixture_schema = @import("fixture_schema.zig");
 const frame = @import("frame.zig");
 const ipc_fixture = @import("ipc_fixture.zig");
+const schema_general = @import("schema_general.zig");
 const zstd = @import("zstd.zig");
 
 pub const Error = error{
@@ -110,14 +111,21 @@ pub fn decodeFrameAt(allocator: std.mem.Allocator, wire: []const u8, start: usiz
         .string => |value| value,
         else => return error.BadHeader,
     };
-    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64)) return error.BadSchema;
+    const canonical = std.mem.eql(u8, schema_text, fixture_schema.schema_b64);
+    if (!canonical and !schema_general.matchesFixtureText(allocator, schema_text)) return error.BadSchema;
 
     const raw = try decompress(allocator, parsed.payload, @intCast(parsed.uncompressed_len));
     defer allocator.free(raw);
-    const summary = ipc_fixture.validateRange(allocator, raw, start) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        error.BadSchema => return error.BadSchema,
-        else => return error.BadFrame,
+    const summary = blk: {
+        const result = if (canonical)
+            ipc_fixture.validateRange(allocator, raw, start)
+        else
+            ipc_fixture.validateGeneral(allocator, raw);
+        break :blk result catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadSchema => return error.BadSchema,
+            else => return error.BadFrame,
+        };
     };
     if (summary.rows != parsed.rows) return error.BadFrame;
     return .{ .rows = summary.rows, .lane = "ipc-zstd" };
@@ -152,7 +160,8 @@ pub fn summaryFrame(allocator: std.mem.Allocator, wire: []const u8) Error!Summar
         .string => |value| value,
         else => return error.BadHeader,
     };
-    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64)) return error.BadSchema;
+    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64) and
+        !schema_general.matchesFixtureText(allocator, schema_text)) return error.BadSchema;
     return .{ .rows = parsed.rows, .lane = "ipc-zstd" };
 }
 

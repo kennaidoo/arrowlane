@@ -5,6 +5,7 @@
 //! Bool, Decimal, Date, Time, Timestamp and Duration.
 
 const std = @import("std");
+const base64 = @import("base64.zig");
 
 pub const Error = error{
     BadSchema,
@@ -553,8 +554,63 @@ pub fn parse(allocator: std.mem.Allocator, raw: []const u8) Error!Schema {
     return .{ .fields = fields };
 }
 
+fn timezoneEquals(a: ?[]const u8, b: ?[]const u8) bool {
+    if (a == null or b == null) return a == null and b == null;
+    return std.mem.eql(u8, a.?, b.?);
+}
+
+fn dataTypeEquals(a: DataType, b: DataType) bool {
+    if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+    return switch (a) {
+        .null_type => true,
+        .int => |value| value.bit_width == b.int.bit_width and value.is_signed == b.int.is_signed,
+        .floating => |value| value == b.floating,
+        .binary, .large_binary, .utf8, .large_utf8, .boolean => true,
+        .decimal => |value| value.precision == b.decimal.precision and value.scale == b.decimal.scale and value.bit_width == b.decimal.bit_width,
+        .date => |value| value == b.date,
+        .time => |value| value.unit == b.time.unit and value.bit_width == b.time.bit_width,
+        .timestamp => |value| value.unit == b.timestamp.unit and timezoneEquals(value.timezone, b.timestamp.timezone),
+        .duration => |value| value == b.duration,
+    };
+}
+
+pub fn matchesFixture(schema: Schema) bool {
+    if (schema.fields.len != fixture_fields.len) return false;
+    for (schema.fields, fixture_fields) |field, expected| {
+        if (!std.mem.eql(u8, field.name, expected.name)) return false;
+        if (field.nullable != expected.nullable) return false;
+        if (!dataTypeEquals(field.data_type, expected.data_type)) return false;
+    }
+    return true;
+}
+
+pub fn matchesFixtureText(allocator: std.mem.Allocator, schema_text: []const u8) bool {
+    const decoded = base64.decode(allocator, schema_text) catch return false;
+    defer allocator.free(decoded);
+    const schema = parse(allocator, decoded) catch return false;
+    defer allocator.free(schema.fields);
+    return matchesFixture(schema);
+}
+
+test "fixture schema text matches across encodings" {
+    const allocator = std.testing.allocator;
+    const fixture_schema_file = @import("fixture_schema.zig");
+    try std.testing.expect(matchesFixtureText(allocator, fixture_schema_file.schema_b64));
+    const encoded = try encode(allocator, fixture_schema);
+    defer allocator.free(encoded);
+    const text = try base64.encode(allocator, encoded);
+    defer allocator.free(text);
+    try std.testing.expect(matchesFixtureText(allocator, text));
+    var fields = fixture_fields;
+    fields[0].nullable = false;
+    const changed = try encode(allocator, Schema{ .fields = &fields });
+    defer allocator.free(changed);
+    const changed_text = try base64.encode(allocator, changed);
+    defer allocator.free(changed_text);
+    try std.testing.expect(!matchesFixtureText(allocator, changed_text));
+}
+
 test "general schema reads the canonical fixture" {
-    const base64 = @import("base64.zig");
     const fixture_schema_file = @import("fixture_schema.zig");
     const allocator = std.testing.allocator;
     const raw = try base64.decode(allocator, fixture_schema_file.schema_b64);
