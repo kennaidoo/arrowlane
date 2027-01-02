@@ -99,5 +99,17 @@ Differences that affect the reading of the table:
   while a standalone `unpack` of the same frame is equal (49.9 against 49.6
   ms). Treat single-process cross-lane numbers as approximate.
 
+## Open items
+
+- cpp IPC collapses above 262 100 rows: 12.5 encode and 12.3 decode GB/s at
+  100 000 rows, 9.9 and 10.2 at 260 000 rows, then 2.4 and 1.4 at 500 000
+  rows. The cliff sits exactly at 262 144 rows and is allocator state, not the
+  IPC code: with `MALLOC_TRIM_THRESHOLD_=-1` and
+  `MALLOC_MMAP_THRESHOLD_=33554432` the 500 000-row ipc lane reads 3.9 ms
+  encode and 4.6 ms decode instead of 13.0 and 22.6 ms. The cpp decode path
+  copies the payload twice per call (`decode_frame` into `Frame::payload`,
+  then `decode_ipc` into a shared owner). Next step: remove one copy and
+  re-measure.
+
 The raw records, including all four row counts, are written to
 `bench/results/ports-<UTC timestamp>.json` (git ignored).
