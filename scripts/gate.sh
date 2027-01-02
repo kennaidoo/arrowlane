@@ -3,19 +3,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-if [ -x .venv/Scripts/python.exe ]; then
-  PY=.venv/Scripts/python.exe
-  RUFF=.venv/Scripts/ruff.exe
-  MYPY=.venv/Scripts/mypy.exe
-  PYTEST=.venv/Scripts/pytest.exe
-  AUDIT=.venv/Scripts/pip-audit.exe
-else
-  PY=.venv/bin/python
-  RUFF=.venv/bin/ruff
-  MYPY=.venv/bin/mypy
-  PYTEST=.venv/bin/pytest
-  AUDIT=.venv/bin/pip-audit
-fi
+PY=.venv/bin/python
+RUFF=.venv/bin/ruff
+MYPY=.venv/bin/mypy
+PYTEST=.venv/bin/pytest
+AUDIT=.venv/bin/pip-audit
 
 fail=0
 run() {
