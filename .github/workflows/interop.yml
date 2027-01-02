@@ -19,34 +19,34 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.12.18"
           enable-cache: true
 
       - name: Check out arrowlane-cpp
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: kennaidoo/arrowlane-cpp
           path: siblings/arrowlane-cpp
           persist-credentials: false
       - name: Check out arrowlane-c23
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: kennaidoo/arrowlane-c23
           path: siblings/arrowlane-c23
           persist-credentials: false
       - name: Check out arrowlane-rust
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: kennaidoo/arrowlane-rust
           path: siblings/arrowlane-rust
           persist-credentials: false
       - name: Check out arrowlane-zig
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: kennaidoo/arrowlane-zig
           path: siblings/arrowlane-zig
@@ -70,12 +70,12 @@ jobs:
           docker run --rm -v "$PWD/siblings/arrowlane-c23:/src" -w /src gcc:15
           bash -c "apt-get update && apt-get install --yes --no-install-recommends libzstd-dev && make"
 
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
       - name: Build arrowlane-rust
         working-directory: siblings/arrowlane-rust
         run: cargo build --release
 
-      - uses: mlugg/setup-zig@v2
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: 0.18.0-dev.828+9da287565
           mirror: https://pkg.alexrp.com/zig
