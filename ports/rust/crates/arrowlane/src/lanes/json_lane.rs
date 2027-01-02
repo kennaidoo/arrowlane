@@ -63,105 +63,7 @@ fn write_str(out: &mut Vec<u8>, value: &str) {
     out.push(b'"');
 }
 
-/// Append a tagged object: `{"$":tag,"v":value}`.
-fn write_tagged(out: &mut Vec<u8>, tag: &str, raw: &[u8]) {
-    out.extend_from_slice(b"{\"$\":");
-    write_str(out, tag);
-    out.extend_from_slice(b",\"v\":");
-    out.extend_from_slice(raw);
-    out.push(b'}');
-}
-
-fn write_tagged_str(out: &mut Vec<u8>, tag: &str, value: &str) {
-    out.extend_from_slice(b"{\"$\":");
-    write_str(out, tag);
-    out.extend_from_slice(b",\"v\":");
-    write_str(out, value);
-    out.push(b'}');
-}
-
-/// Format a decimal from its scaled integer in canonical decimal notation.
-fn format_decimal(raw: i128, scale: i8) -> String {
-    let negative = raw < 0;
-    let digits = raw.unsigned_abs().to_string();
-    let scale = scale.max(0) as usize;
-    let mut out = String::with_capacity(digits.len() + scale + 2);
-    if negative {
-        out.push('-');
-    }
-    if scale == 0 {
-        out.push_str(&digits);
-        return out;
-    }
-    if digits.len() <= scale {
-        out.push_str("0.");
-        for _ in 0..(scale - digits.len()) {
-            out.push('0');
-        }
-        out.push_str(&digits);
-    } else {
-        let split = digits.len() - scale;
-        out.push_str(&digits[..split]);
-        out.push('.');
-        out.push_str(&digits[split..]);
-    }
-    out
-}
-
-fn format_time(nanos_of_day: i64, unit: TimeUnit) -> String {
-    let total_nanos = match unit {
-        TimeUnit::Second => nanos_of_day.saturating_mul(1_000_000_000),
-        TimeUnit::Millisecond => nanos_of_day.saturating_mul(1_000_000),
-        TimeUnit::Microsecond => nanos_of_day.saturating_mul(1_000),
-        TimeUnit::Nanosecond => nanos_of_day,
-    };
-    let seconds_total = total_nanos.div_euclid(1_000_000_000);
-    let nanos = total_nanos.rem_euclid(1_000_000_000);
-    let hour = seconds_total / 3600;
-    let minute = (seconds_total % 3600) / 60;
-    let second = seconds_total % 60;
-    let micros = nanos / 1_000;
-    if nanos == 0 {
-        format!("{hour:02}:{minute:02}:{second:02}")
-    } else {
-        format!("{hour:02}:{minute:02}:{second:02}.{micros:06}")
-    }
-}
-
-/// Format an instant as ISO 8601.
-fn format_timestamp(value: i64, unit: TimeUnit, tz: Option<&str>) -> String {
-    let nanos_per_unit = match unit {
-        TimeUnit::Second => 1_000_000_000,
-        TimeUnit::Millisecond => 1_000_000,
-        TimeUnit::Microsecond => 1_000,
-        TimeUnit::Nanosecond => 1,
-    };
-    let nanos = value.saturating_mul(nanos_per_unit);
-    let seconds = nanos.div_euclid(1_000_000_000);
-    let sub = nanos.rem_euclid(1_000_000_000);
-    let micros = sub / 1_000;
-    let datetime = chrono::DateTime::from_timestamp(seconds, sub as u32)
-        .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"));
-    let base = datetime.format("%Y-%m-%dT%H:%M:%S").to_string();
-    let with_frac = if micros == 0 {
-        base
-    } else {
-        format!("{base}.{micros:06}")
-    };
-    match tz {
-        Some(offset) if offset == "UTC" || offset == "+00:00" => format!("{with_frac}+00:00"),
-        Some(offset) if offset.starts_with('+') || offset.starts_with('-') => {
-            format!("{with_frac}{offset}")
-        }
-        Some(_) => with_frac,
-        None => with_frac,
-    }
-}
-
-/// Write an integer without allocating.
-///
-/// `to_string` allocates once per cell; this writes straight into the output
-/// buffer.
+/// Write one integer without allocating.
 fn write_i64(out: &mut Vec<u8>, value: i64) {
     if value == 0 {
         out.push(b'0');
@@ -215,234 +117,474 @@ fn write_float(out: &mut Vec<u8>, value: f64, scratch: &mut String) {
     out.extend_from_slice(scratch.as_bytes());
 }
 
-/// Write a signed integer column cell without allocating.
-///
-/// A macro rather than a generic function because the Arrow signed types have
-/// different `Native` widths, so a single trait bound cannot name them all
-/// without a per-cell allocation.
-macro_rules! write_signed {
-    ($ty:ty, $out:expr, $array:expr, $row:expr) => {{
-        let typed = $array
-            .as_any()
-            .downcast_ref::<$ty>()
-            .expect(concat!(stringify!($ty), " downcast"));
-        write_i64($out, i64::from(typed.value($row)));
-    }};
-}
+const BIN_PREFIX: &[u8] = b"{\"$\":\"bin\",\"v\":\"";
+const DATE_PREFIX: &[u8] = b"{\"$\":\"date\",\"v\":\"";
+const TIME_PREFIX: &[u8] = b"{\"$\":\"time\",\"v\":\"";
+const TS_PREFIX: &[u8] = b"{\"$\":\"ts\",\"v\":\"";
+const DEC_PREFIX: &[u8] = b"{\"$\":\"dec\",\"v\":\"";
+const DUR_PREFIX: &[u8] = b"{\"$\":\"dur\",\"v\":";
+const TAG_SUFFIX: &[u8] = b"\"}";
 
-macro_rules! write_unsigned {
-    ($ty:ty, $out:expr, $array:expr, $row:expr) => {{
-        let typed = $array
-            .as_any()
-            .downcast_ref::<$ty>()
-            .expect(concat!(stringify!($ty), " downcast"));
-        write_u64($out, u64::from(typed.value($row)));
-    }};
-}
-
-fn write_cell(out: &mut Vec<u8>, array: &ArrayRef, row: usize, scratch: &mut String) -> Result<()> {
-    if array.is_null(row) {
-        out.extend_from_slice(b"null");
-        return Ok(());
-    }
-    match array.data_type() {
-        DataType::Boolean => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::BooleanArray>()
-                .expect("bool array");
-            out.extend_from_slice(if value.value(row) { b"true" } else { b"false" });
-        }
-        DataType::Int8 => write_signed!(arrow_array::Int8Array, out, array, row),
-        DataType::Int16 => write_signed!(arrow_array::Int16Array, out, array, row),
-        DataType::Int32 => write_signed!(arrow_array::Int32Array, out, array, row),
-        DataType::Int64 => write_signed!(arrow_array::Int64Array, out, array, row),
-        DataType::UInt8 => write_unsigned!(arrow_array::UInt8Array, out, array, row),
-        DataType::UInt16 => write_unsigned!(arrow_array::UInt16Array, out, array, row),
-        DataType::UInt32 => write_unsigned!(arrow_array::UInt32Array, out, array, row),
-        DataType::UInt64 => write_unsigned!(arrow_array::UInt64Array, out, array, row),
-        DataType::Float32 => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::Float32Array>()
-                .expect("f32 array")
-                .value(row);
-            write_float(out, value as f64, scratch);
-        }
-        DataType::Float64 => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::Float64Array>()
-                .expect("f64 array")
-                .value(row);
-            write_float(out, value, scratch);
-        }
-        DataType::Utf8 => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::StringArray>()
-                .expect("utf8 array")
-                .value(row);
-            write_str(out, value);
-        }
-        DataType::LargeUtf8 => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::LargeStringArray>()
-                .expect("large utf8 array")
-                .value(row);
-            write_str(out, value);
-        }
-        DataType::Binary => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::BinaryArray>()
-                .expect("binary array")
-                .value(row);
-            write_tagged_str(out, "bin", &B64.encode(value));
-        }
-        DataType::LargeBinary => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::LargeBinaryArray>()
-                .expect("large binary array")
-                .value(row);
-            write_tagged_str(out, "bin", &B64.encode(value));
-        }
-        DataType::Date32 => {
-            let days = array
-                .as_any()
-                .downcast_ref::<arrow_array::Date32Array>()
-                .expect("date32 array")
-                .value(row);
-            let date = chrono::DateTime::from_timestamp(i64::from(days) * 86_400, 0)
-                .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"));
-            write_tagged_str(out, "date", &date.format("%Y-%m-%d").to_string());
-        }
-        DataType::Date64 => {
-            let millis = array
-                .as_any()
-                .downcast_ref::<arrow_array::Date64Array>()
-                .expect("date64 array")
-                .value(row);
-            let date = chrono::DateTime::from_timestamp_millis(millis)
-                .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"));
-            write_tagged_str(out, "date", &date.format("%Y-%m-%d").to_string());
-        }
-        DataType::Time32(unit) => {
-            let value = match unit {
-                TimeUnit::Second => {
-                    let array = array
-                        .as_any()
-                        .downcast_ref::<arrow_array::Time32SecondArray>()
-                        .expect("time32s array");
-                    i64::from(array.value(row))
-                }
-                _ => {
-                    let array = array
-                        .as_any()
-                        .downcast_ref::<arrow_array::Time32MillisecondArray>()
-                        .expect("time32ms array");
-                    i64::from(array.value(row))
-                }
-            };
-            write_tagged_str(out, "time", &format_time(value, *unit));
-        }
-        DataType::Time64(unit) => {
-            let value = match unit {
-                TimeUnit::Microsecond => array
-                    .as_any()
-                    .downcast_ref::<arrow_array::Time64MicrosecondArray>()
-                    .expect("time64us array")
-                    .value(row),
-                _ => array
-                    .as_any()
-                    .downcast_ref::<arrow_array::Time64NanosecondArray>()
-                    .expect("time64ns array")
-                    .value(row),
-            };
-            write_tagged_str(out, "time", &format_time(value, *unit));
-        }
-        DataType::Timestamp(unit, tz) => {
-            let value = match unit {
-                TimeUnit::Second => array
-                    .as_any()
-                    .downcast_ref::<arrow_array::TimestampSecondArray>()
-                    .expect("ts s")
-                    .value(row),
-                TimeUnit::Millisecond => array
-                    .as_any()
-                    .downcast_ref::<arrow_array::TimestampMillisecondArray>()
-                    .expect("ts ms")
-                    .value(row),
-                TimeUnit::Microsecond => array
-                    .as_any()
-                    .downcast_ref::<arrow_array::TimestampMicrosecondArray>()
-                    .expect("ts us")
-                    .value(row),
-                TimeUnit::Nanosecond => array
-                    .as_any()
-                    .downcast_ref::<arrow_array::TimestampNanosecondArray>()
-                    .expect("ts ns")
-                    .value(row),
-            };
-            write_tagged_str(out, "ts", &format_timestamp(value, *unit, tz.as_deref()));
-        }
-        DataType::Duration(unit) => {
-            let seconds = match unit {
-                TimeUnit::Second => array
-                    .as_any()
-                    .downcast_ref::<arrow_array::DurationSecondArray>()
-                    .expect("dur s")
-                    .value(row) as f64,
-                TimeUnit::Millisecond => {
-                    array
-                        .as_any()
-                        .downcast_ref::<arrow_array::DurationMillisecondArray>()
-                        .expect("dur ms")
-                        .value(row) as f64
-                        / 1e3
-                }
-                TimeUnit::Microsecond => {
-                    array
-                        .as_any()
-                        .downcast_ref::<arrow_array::DurationMicrosecondArray>()
-                        .expect("dur us")
-                        .value(row) as f64
-                        / 1e6
-                }
-                TimeUnit::Nanosecond => {
-                    array
-                        .as_any()
-                        .downcast_ref::<arrow_array::DurationNanosecondArray>()
-                        .expect("dur ns")
-                        .value(row) as f64
-                        / 1e9
-                }
-            };
-            let mut raw = Vec::new();
-            write_float(&mut raw, seconds, scratch);
-            write_tagged(out, "dur", &raw);
-        }
-        DataType::Decimal128(_, scale) => {
-            let value = array
-                .as_any()
-                .downcast_ref::<arrow_array::Decimal128Array>()
-                .expect("decimal array")
-                .value(row);
-            write_tagged_str(out, "dec", &format_decimal(value, *scale));
-        }
-        other => {
-            return Err(FrameError::payload(format!("JSON lane cannot encode {other:?}")).into());
-        }
-    }
+fn write_bin(out: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
+    out.extend_from_slice(BIN_PREFIX);
+    let start = out.len();
+    let needed = bytes.len().div_ceil(3) * 4;
+    out.resize(start + needed, 0);
+    let written = B64
+        .encode_slice(bytes, &mut out[start..])
+        .map_err(|err| payload(format!("base64 encode failed: {err}")))?;
+    out.truncate(start + written);
+    out.extend_from_slice(TAG_SUFFIX);
     Ok(())
+}
+
+fn push_two(out: &mut Vec<u8>, value: i64) {
+    out.push(b'0' + (value / 10) as u8);
+    out.push(b'0' + (value % 10) as u8);
+}
+
+fn push_six(out: &mut Vec<u8>, value: i64) {
+    out.push(b'0' + (value / 100_000) as u8);
+    out.push(b'0' + (value / 10_000 % 10) as u8);
+    out.push(b'0' + (value / 1_000 % 10) as u8);
+    out.push(b'0' + (value / 100 % 10) as u8);
+    out.push(b'0' + (value / 10 % 10) as u8);
+    out.push(b'0' + (value % 10) as u8);
+}
+
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let shifted = days + 719_468;
+    let era = if shifted >= 0 {
+        shifted
+    } else {
+        shifted - 146_096
+    } / 146_097;
+    let doe = shifted - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
+fn write_date_digits(out: &mut Vec<u8>, year: i64, month: i64, day: i64) {
+    out.push(b'0' + (year / 1_000) as u8);
+    out.push(b'0' + (year / 100 % 10) as u8);
+    out.push(b'0' + (year / 10 % 10) as u8);
+    out.push(b'0' + (year % 10) as u8);
+    out.push(b'-');
+    push_two(out, month);
+    out.push(b'-');
+    push_two(out, day);
+}
+
+/// Write `YYYY-MM-DD` when the year is in 0..=9999. Returns false otherwise.
+fn write_date_days(out: &mut Vec<u8>, days: i64) -> bool {
+    let (year, month, day) = civil_from_days(days);
+    if !(0..=9999).contains(&year) {
+        return false;
+    }
+    write_date_digits(out, year, month, day);
+    true
+}
+
+fn write_time(out: &mut Vec<u8>, value: i64, unit: TimeUnit) {
+    let factor = match unit {
+        TimeUnit::Second => 1_000_000_000i64,
+        TimeUnit::Millisecond => 1_000_000,
+        TimeUnit::Microsecond => 1_000,
+        TimeUnit::Nanosecond => 1,
+    };
+    let total_nanos = value.saturating_mul(factor);
+    if total_nanos >= 0 {
+        let seconds_total = total_nanos / 1_000_000_000;
+        let nanos = total_nanos % 1_000_000_000;
+        let hour = seconds_total / 3600;
+        if hour < 100 {
+            push_two(out, hour);
+            out.push(b':');
+            push_two(out, (seconds_total % 3600) / 60);
+            out.push(b':');
+            push_two(out, seconds_total % 60);
+            if nanos != 0 {
+                out.push(b'.');
+                push_six(out, nanos / 1_000);
+            }
+            return;
+        }
+    }
+    write_time_slow(out, total_nanos);
+}
+
+fn write_time_slow(out: &mut Vec<u8>, total_nanos: i64) {
+    let seconds_total = total_nanos.div_euclid(1_000_000_000);
+    let nanos = total_nanos.rem_euclid(1_000_000_000);
+    let hour = seconds_total / 3600;
+    let minute = (seconds_total % 3600) / 60;
+    let second = seconds_total % 60;
+    let micros = nanos / 1_000;
+    if nanos == 0 {
+        out.extend_from_slice(format!("{hour:02}:{minute:02}:{second:02}").as_bytes());
+    } else {
+        out.extend_from_slice(format!("{hour:02}:{minute:02}:{second:02}.{micros:06}").as_bytes());
+    }
+}
+
+fn write_timestamp(out: &mut Vec<u8>, value: i64, unit: TimeUnit, tz: Option<&str>) {
+    let factor = match unit {
+        TimeUnit::Second => 1_000_000_000i64,
+        TimeUnit::Millisecond => 1_000_000,
+        TimeUnit::Microsecond => 1_000,
+        TimeUnit::Nanosecond => 1,
+    };
+    let nanos = value.saturating_mul(factor);
+    let seconds = nanos.div_euclid(1_000_000_000);
+    let sub = nanos.rem_euclid(1_000_000_000);
+    let micros = sub / 1_000;
+    let days = seconds.div_euclid(86_400);
+    let secs = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    if (0..=9999).contains(&year) {
+        write_date_digits(out, year, month, day);
+        out.push(b'T');
+        push_two(out, secs / 3600);
+        out.push(b':');
+        push_two(out, (secs % 3600) / 60);
+        out.push(b':');
+        push_two(out, secs % 60);
+        if micros != 0 {
+            out.push(b'.');
+            push_six(out, micros);
+        }
+    } else {
+        let datetime = chrono::DateTime::from_timestamp(seconds, sub as u32)
+            .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"));
+        let base = datetime.format("%Y-%m-%dT%H:%M:%S").to_string();
+        if micros == 0 {
+            out.extend_from_slice(base.as_bytes());
+        } else {
+            out.extend_from_slice(format!("{base}.{micros:06}").as_bytes());
+        }
+    }
+    match tz {
+        Some(offset) if offset == "UTC" || offset == "+00:00" => out.extend_from_slice(b"+00:00"),
+        Some(offset) if offset.starts_with('+') || offset.starts_with('-') => {
+            out.extend_from_slice(offset.as_bytes());
+        }
+        _ => {}
+    }
+}
+
+fn write_decimal(out: &mut Vec<u8>, raw: i128, scale: i8) {
+    let negative = raw < 0;
+    let magnitude = raw.unsigned_abs();
+    let mut digits = [0u8; 40];
+    let mut count = 0usize;
+    let mut rest = magnitude;
+    loop {
+        digits[count] = b'0' + (rest % 10) as u8;
+        count += 1;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    if negative {
+        out.push(b'-');
+    }
+    let scale = scale.max(0) as usize;
+    if scale == 0 {
+        for index in (0..count).rev() {
+            out.push(digits[index]);
+        }
+        return;
+    }
+    if count <= scale {
+        out.extend_from_slice(b"0.");
+        for _ in 0..(scale - count) {
+            out.push(b'0');
+        }
+        for index in (0..count).rev() {
+            out.push(digits[index]);
+        }
+        return;
+    }
+    let split = count - scale;
+    for (position, index) in (0..count).rev().enumerate() {
+        if position == split {
+            out.push(b'.');
+        }
+        out.push(digits[index]);
+    }
+}
+
+fn cast<'a, T: 'static>(array: &'a ArrayRef, what: &str) -> &'a T {
+    array
+        .as_any()
+        .downcast_ref::<T>()
+        .unwrap_or_else(|| panic!("{what} downcast"))
+}
+
+/// One column writer, chosen from the schema once per encode. Hoisting the
+/// downcast out of the row loop removes a type check per cell.
+enum CellWriter<'a> {
+    Boolean(&'a arrow_array::BooleanArray),
+    Int8(&'a arrow_array::Int8Array),
+    Int16(&'a arrow_array::Int16Array),
+    Int32(&'a arrow_array::Int32Array),
+    Int64(&'a arrow_array::Int64Array),
+    UInt8(&'a arrow_array::UInt8Array),
+    UInt16(&'a arrow_array::UInt16Array),
+    UInt32(&'a arrow_array::UInt32Array),
+    UInt64(&'a arrow_array::UInt64Array),
+    Float32(&'a arrow_array::Float32Array),
+    Float64(&'a arrow_array::Float64Array),
+    Utf8(&'a arrow_array::StringArray),
+    LargeUtf8(&'a arrow_array::LargeStringArray),
+    Binary(&'a arrow_array::BinaryArray),
+    LargeBinary(&'a arrow_array::LargeBinaryArray),
+    Date32(&'a arrow_array::Date32Array),
+    Date64(&'a arrow_array::Date64Array),
+    Time32Second(&'a arrow_array::Time32SecondArray),
+    Time32Millisecond(&'a arrow_array::Time32MillisecondArray),
+    Time64Microsecond(&'a arrow_array::Time64MicrosecondArray),
+    Time64Nanosecond(&'a arrow_array::Time64NanosecondArray),
+    TimestampSecond(&'a arrow_array::TimestampSecondArray, Option<&'a str>),
+    TimestampMillisecond(&'a arrow_array::TimestampMillisecondArray, Option<&'a str>),
+    TimestampMicrosecond(&'a arrow_array::TimestampMicrosecondArray, Option<&'a str>),
+    TimestampNanosecond(&'a arrow_array::TimestampNanosecondArray, Option<&'a str>),
+    DurationSecond(&'a arrow_array::DurationSecondArray),
+    DurationMillisecond(&'a arrow_array::DurationMillisecondArray),
+    DurationMicrosecond(&'a arrow_array::DurationMicrosecondArray),
+    DurationNanosecond(&'a arrow_array::DurationNanosecondArray),
+    Decimal128(&'a arrow_array::Decimal128Array, i8),
+}
+
+impl<'a> CellWriter<'a> {
+    fn new(array: &'a ArrayRef) -> Result<Self> {
+        let writer = match array.data_type() {
+            DataType::Boolean => CellWriter::Boolean(cast(array, "boolean")),
+            DataType::Int8 => CellWriter::Int8(cast(array, "int8")),
+            DataType::Int16 => CellWriter::Int16(cast(array, "int16")),
+            DataType::Int32 => CellWriter::Int32(cast(array, "int32")),
+            DataType::Int64 => CellWriter::Int64(cast(array, "int64")),
+            DataType::UInt8 => CellWriter::UInt8(cast(array, "uint8")),
+            DataType::UInt16 => CellWriter::UInt16(cast(array, "uint16")),
+            DataType::UInt32 => CellWriter::UInt32(cast(array, "uint32")),
+            DataType::UInt64 => CellWriter::UInt64(cast(array, "uint64")),
+            DataType::Float32 => CellWriter::Float32(cast(array, "float32")),
+            DataType::Float64 => CellWriter::Float64(cast(array, "float64")),
+            DataType::Utf8 => CellWriter::Utf8(cast(array, "utf8")),
+            DataType::LargeUtf8 => CellWriter::LargeUtf8(cast(array, "large utf8")),
+            DataType::Binary => CellWriter::Binary(cast(array, "binary")),
+            DataType::LargeBinary => CellWriter::LargeBinary(cast(array, "large binary")),
+            DataType::Date32 => CellWriter::Date32(cast(array, "date32")),
+            DataType::Date64 => CellWriter::Date64(cast(array, "date64")),
+            DataType::Time32(TimeUnit::Second) => CellWriter::Time32Second(cast(array, "time32s")),
+            DataType::Time32(_) => CellWriter::Time32Millisecond(cast(array, "time32ms")),
+            DataType::Time64(TimeUnit::Microsecond) => {
+                CellWriter::Time64Microsecond(cast(array, "time64us"))
+            }
+            DataType::Time64(_) => CellWriter::Time64Nanosecond(cast(array, "time64ns")),
+            DataType::Timestamp(unit, tz) => {
+                let tz = tz.as_deref();
+                match unit {
+                    TimeUnit::Second => CellWriter::TimestampSecond(cast(array, "ts s"), tz),
+                    TimeUnit::Millisecond => {
+                        CellWriter::TimestampMillisecond(cast(array, "ts ms"), tz)
+                    }
+                    TimeUnit::Microsecond => {
+                        CellWriter::TimestampMicrosecond(cast(array, "ts us"), tz)
+                    }
+                    TimeUnit::Nanosecond => {
+                        CellWriter::TimestampNanosecond(cast(array, "ts ns"), tz)
+                    }
+                }
+            }
+            DataType::Duration(unit) => match unit {
+                TimeUnit::Second => CellWriter::DurationSecond(cast(array, "dur s")),
+                TimeUnit::Millisecond => CellWriter::DurationMillisecond(cast(array, "dur ms")),
+                TimeUnit::Microsecond => CellWriter::DurationMicrosecond(cast(array, "dur us")),
+                TimeUnit::Nanosecond => CellWriter::DurationNanosecond(cast(array, "dur ns")),
+            },
+            DataType::Decimal128(_, scale) => {
+                CellWriter::Decimal128(cast(array, "decimal"), *scale)
+            }
+            other => {
+                return Err(
+                    FrameError::payload(format!("JSON lane cannot encode {other:?}")).into(),
+                );
+            }
+        };
+        Ok(writer)
+    }
+
+    fn array(&self) -> &'a dyn Array {
+        match self {
+            CellWriter::Boolean(array) => *array,
+            CellWriter::Int8(array) => *array,
+            CellWriter::Int16(array) => *array,
+            CellWriter::Int32(array) => *array,
+            CellWriter::Int64(array) => *array,
+            CellWriter::UInt8(array) => *array,
+            CellWriter::UInt16(array) => *array,
+            CellWriter::UInt32(array) => *array,
+            CellWriter::UInt64(array) => *array,
+            CellWriter::Float32(array) => *array,
+            CellWriter::Float64(array) => *array,
+            CellWriter::Utf8(array) => *array,
+            CellWriter::LargeUtf8(array) => *array,
+            CellWriter::Binary(array) => *array,
+            CellWriter::LargeBinary(array) => *array,
+            CellWriter::Date32(array) => *array,
+            CellWriter::Date64(array) => *array,
+            CellWriter::Time32Second(array) => *array,
+            CellWriter::Time32Millisecond(array) => *array,
+            CellWriter::Time64Microsecond(array) => *array,
+            CellWriter::Time64Nanosecond(array) => *array,
+            CellWriter::TimestampSecond(array, _) => *array,
+            CellWriter::TimestampMillisecond(array, _) => *array,
+            CellWriter::TimestampMicrosecond(array, _) => *array,
+            CellWriter::TimestampNanosecond(array, _) => *array,
+            CellWriter::DurationSecond(array) => *array,
+            CellWriter::DurationMillisecond(array) => *array,
+            CellWriter::DurationMicrosecond(array) => *array,
+            CellWriter::DurationNanosecond(array) => *array,
+            CellWriter::Decimal128(array, _) => *array,
+        }
+    }
+
+    fn write(&self, out: &mut Vec<u8>, row: usize, scratch: &mut String) -> Result<()> {
+        if self.array().is_null(row) {
+            out.extend_from_slice(b"null");
+            return Ok(());
+        }
+        match self {
+            CellWriter::Boolean(array) => {
+                out.extend_from_slice(if array.value(row) { b"true" } else { b"false" });
+            }
+            CellWriter::Int8(array) => write_i64(out, i64::from(array.value(row))),
+            CellWriter::Int16(array) => write_i64(out, i64::from(array.value(row))),
+            CellWriter::Int32(array) => write_i64(out, i64::from(array.value(row))),
+            CellWriter::Int64(array) => write_i64(out, array.value(row)),
+            CellWriter::UInt8(array) => write_u64(out, u64::from(array.value(row))),
+            CellWriter::UInt16(array) => write_u64(out, u64::from(array.value(row))),
+            CellWriter::UInt32(array) => write_u64(out, u64::from(array.value(row))),
+            CellWriter::UInt64(array) => write_u64(out, array.value(row)),
+            CellWriter::Float32(array) => write_float(out, f64::from(array.value(row)), scratch),
+            CellWriter::Float64(array) => write_float(out, array.value(row), scratch),
+            CellWriter::Utf8(array) => write_str(out, array.value(row)),
+            CellWriter::LargeUtf8(array) => write_str(out, array.value(row)),
+            CellWriter::Binary(array) => write_bin(out, array.value(row))?,
+            CellWriter::LargeBinary(array) => write_bin(out, array.value(row))?,
+            CellWriter::Date32(array) => {
+                out.extend_from_slice(DATE_PREFIX);
+                let days = i64::from(array.value(row));
+                if !write_date_days(out, days) {
+                    let date = chrono::DateTime::from_timestamp(days * 86_400, 0)
+                        .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"));
+                    out.extend_from_slice(date.format("%Y-%m-%d").to_string().as_bytes());
+                }
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::Date64(array) => {
+                out.extend_from_slice(DATE_PREFIX);
+                let millis = array.value(row);
+                if !write_date_days(out, millis.div_euclid(86_400_000)) {
+                    let date = chrono::DateTime::from_timestamp_millis(millis)
+                        .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"));
+                    out.extend_from_slice(date.format("%Y-%m-%d").to_string().as_bytes());
+                }
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::Time32Second(array) => {
+                out.extend_from_slice(TIME_PREFIX);
+                write_time(out, i64::from(array.value(row)), TimeUnit::Second);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::Time32Millisecond(array) => {
+                out.extend_from_slice(TIME_PREFIX);
+                write_time(out, i64::from(array.value(row)), TimeUnit::Millisecond);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::Time64Microsecond(array) => {
+                out.extend_from_slice(TIME_PREFIX);
+                write_time(out, array.value(row), TimeUnit::Microsecond);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::Time64Nanosecond(array) => {
+                out.extend_from_slice(TIME_PREFIX);
+                write_time(out, array.value(row), TimeUnit::Nanosecond);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::TimestampSecond(array, tz) => {
+                out.extend_from_slice(TS_PREFIX);
+                write_timestamp(out, array.value(row), TimeUnit::Second, *tz);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::TimestampMillisecond(array, tz) => {
+                out.extend_from_slice(TS_PREFIX);
+                write_timestamp(out, array.value(row), TimeUnit::Millisecond, *tz);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::TimestampMicrosecond(array, tz) => {
+                out.extend_from_slice(TS_PREFIX);
+                write_timestamp(out, array.value(row), TimeUnit::Microsecond, *tz);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::TimestampNanosecond(array, tz) => {
+                out.extend_from_slice(TS_PREFIX);
+                write_timestamp(out, array.value(row), TimeUnit::Nanosecond, *tz);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+            CellWriter::DurationSecond(array) => {
+                out.extend_from_slice(DUR_PREFIX);
+                write_float(out, array.value(row) as f64, scratch);
+                out.push(b'}');
+            }
+            CellWriter::DurationMillisecond(array) => {
+                out.extend_from_slice(DUR_PREFIX);
+                write_float(out, array.value(row) as f64 / 1e3, scratch);
+                out.push(b'}');
+            }
+            CellWriter::DurationMicrosecond(array) => {
+                out.extend_from_slice(DUR_PREFIX);
+                write_float(out, array.value(row) as f64 / 1e6, scratch);
+                out.push(b'}');
+            }
+            CellWriter::DurationNanosecond(array) => {
+                out.extend_from_slice(DUR_PREFIX);
+                write_float(out, array.value(row) as f64 / 1e9, scratch);
+                out.push(b'}');
+            }
+            CellWriter::Decimal128(array, scale) => {
+                out.extend_from_slice(DEC_PREFIX);
+                write_decimal(out, array.value(row), *scale);
+                out.extend_from_slice(TAG_SUFFIX);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Encode a batch as NDJSON, one line per row.
 pub fn encode_ndjson(batch: &RecordBatch) -> Result<Vec<u8>> {
     let schema = batch.schema();
-    let columns: Vec<ArrayRef> = batch.columns().to_vec();
+    let columns = batch.columns();
+    let mut writers: Vec<CellWriter<'_>> = Vec::with_capacity(columns.len());
+    let mut prefixes: Vec<Vec<u8>> = Vec::with_capacity(columns.len());
+    for (index, field) in schema.fields().iter().enumerate() {
+        writers.push(CellWriter::new(&columns[index])?);
+        let mut prefix = Vec::with_capacity(field.name().len() + 4);
+        if index > 0 {
+            prefix.push(b',');
+        }
+        write_str(&mut prefix, field.name());
+        prefix.push(b':');
+        prefixes.push(prefix);
+    }
     let mut scratch = String::with_capacity(32);
     let mut out = Vec::with_capacity(batch.num_rows() * 32);
     for row in 0..batch.num_rows() {
@@ -450,13 +592,9 @@ pub fn encode_ndjson(batch: &RecordBatch) -> Result<Vec<u8>> {
             out.push(b'\n');
         }
         out.push(b'{');
-        for (index, field) in schema.fields().iter().enumerate() {
-            if index > 0 {
-                out.push(b',');
-            }
-            write_str(&mut out, field.name());
-            out.push(b':');
-            write_cell(&mut out, &columns[index], row, &mut scratch)?;
+        for index in 0..writers.len() {
+            out.extend_from_slice(&prefixes[index]);
+            writers[index].write(&mut out, row, &mut scratch)?;
         }
         out.push(b'}');
     }
@@ -1819,19 +1957,31 @@ mod tests {
         assert_eq!(JsonLane.decode(&frame, None).unwrap().num_rows(), 0);
     }
 
+    fn decimal_text(raw: i128, scale: i8) -> String {
+        let mut out = Vec::new();
+        write_decimal(&mut out, raw, scale);
+        String::from_utf8(out).expect("utf8")
+    }
+
+    fn time_text(value: i64, unit: TimeUnit) -> String {
+        let mut out = Vec::new();
+        write_time(&mut out, value, unit);
+        String::from_utf8(out).expect("utf8")
+    }
+
     #[test]
     fn decimal_formats_with_its_scale() {
-        assert_eq!(format_decimal(123_450, 2), "1234.50");
-        assert_eq!(format_decimal(-123_450, 2), "-1234.50");
-        assert_eq!(format_decimal(5, 2), "0.05");
-        assert_eq!(format_decimal(1234, 0), "1234");
+        assert_eq!(decimal_text(123_450, 2), "1234.50");
+        assert_eq!(decimal_text(-123_450, 2), "-1234.50");
+        assert_eq!(decimal_text(5, 2), "0.05");
+        assert_eq!(decimal_text(1234, 0), "1234");
     }
 
     #[test]
     fn time_formats_like_python() {
         // Python's `time.isoformat` always emits six fractional digits.
-        assert_eq!(format_time(3600, TimeUnit::Second), "01:00:00");
-        assert_eq!(format_time(500, TimeUnit::Millisecond), "00:00:00.500000");
+        assert_eq!(time_text(3600, TimeUnit::Second), "01:00:00");
+        assert_eq!(time_text(500, TimeUnit::Millisecond), "00:00:00.500000");
     }
 
     #[test]
