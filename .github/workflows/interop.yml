@@ -70,7 +70,7 @@ jobs:
           docker run --rm -v "$PWD/siblings/arrowlane-c23:/src" -w /src gcc:15
           bash -c "apt-get update && apt-get install --yes --no-install-recommends libzstd-dev && make"
 
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@1.120.0
       - name: Build arrowlane-rust
         working-directory: siblings/arrowlane-rust
         run: cargo build --release
