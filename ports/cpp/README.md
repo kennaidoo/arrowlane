@@ -67,7 +67,7 @@ CMake build. The POSIX lanes run on Linux only.
 |---|---|---|---|
 | 1 | `json` | `application/x-ndjson` | readable, largest, allocates per row |
 | 2 | `ipc` | `application/vnd.apache.arrow.stream` | zero copy read path |
-| 3 | `ipc-zstd` | `application/vnd.arrowlane.zstd` | zstd, bounded decode |
+| 3 | `ipc-zstd` | `application/vnd.apache.arrow.stream` | zstd, bounded decode |
 | 4 | `shm` | `application/vnd.arrowlane.shm` | POSIX only, payload stays in a segment |
 
 ## Supported types

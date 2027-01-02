@@ -31,7 +31,6 @@ Capability matrix across the five implementations at the pinned commits. Per-por
 
 ## Language-agnostic gaps
 
-- cpp src/main.cpp:395 and docs/ai/manifest.json report the ipc-zstd media type as application/vnd.arrowlane.zstd, while cpp src/zstd_lane.cpp:39 writes application/vnd.apache.arrow.stream in the lane header and python, c23, rust and zig report application/vnd.apache.arrow.stream. The wire headers agree in the matrix; the describe metadata differs. Align cpp to application/vnd.apache.arrow.stream.
 - Zig exposes fixture harness verbs (schema-*, pack-int64, unpack-int64, pack-ipc-int64, unpack-ipc-int64, pack-chunks, unpack-chunks) in the production CLI; the language-agnostic surface is select, describe, pack, unpack, bench.
 - Dictionary support: python check_dictionary_policy and cpp dictionary_test only; c23, rust and zig have no dictionary hits in include or src.
 - Decimal support: present in all five, at the JSON or schema reader layer.
