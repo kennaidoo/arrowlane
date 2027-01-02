@@ -74,6 +74,17 @@ The integration patterns are in [docs/ai/recipes.md](docs/ai/recipes.md).
 Linux x86_64 and Linux aarch64 are supported. The
 full matrix and live check commands are in [docs/platforms.md](docs/platforms.md).
 
+## Ports
+
+The other language implementations live in `ports/`:
+
+- `ports/c23`: C23 implementation, build with `make` in that directory.
+- `ports/cpp`: C++23 implementation, CMake build, C ABI shared library.
+- `ports/rust`: Rust implementation, Cargo workspace.
+- `ports/zig`: Zig implementation, `zig build`.
+
+The wire format is specified in [spec/format.md](spec/format.md).
+
 ## Performance
 
 Run `python bench/verify.py` locally before quoting a performance claim.
