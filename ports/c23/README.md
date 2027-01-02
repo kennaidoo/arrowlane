@@ -106,7 +106,8 @@ differ and no check compares them.
 - `src/`: the library.
 - `tests/`: the test runner, property tests and fuzz regression.
 - `tools/`: the CBMC harness.
-- `docs/`: format, conformance, formal and FTLC notes, and ADR decisions.
+- `docs/`: conformance, formal and FTLC notes, and ADR decisions. The frame
+  format is [spec/format.md](../../spec/format.md).
 
 ## License
 
