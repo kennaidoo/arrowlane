@@ -1,0 +1,10 @@
+target/
+**/*.rs.bk
+Cargo.lock.bak
+*.pdb
+*.dll
+*.so
+*.dylib
+__pycache__/
+*.pyc
+.venv/
