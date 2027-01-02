@@ -49,6 +49,34 @@ time, which is the work the codec actually does.
 | rust | 0.602 | 1.370 |
 | zig | 0.308 | 0.889 |
 
+## Bench comparability audit
+
+Each port's `bench` subcommand was read before trusting the table. The four
+harnesses do not all time the same work.
+
+| Port | Fixture | Warm-up | Encode covers | Decode covers | zstd level |
+|---|---|---|---|---|---:|
+| c23 | `aln_fixture_build`, once, untimed | one pack and one decode per lane | `aln_pack`, frame included | `decode_frame`: header, schema, lane decode into an owned table | 3 |
+| cpp | `make_fixture`, once, untimed | one encode per lane | `encode_lane` plus `encode_frame` | `decode_frame` plus `decode_lane` into a `RecordBatch` | 3 |
+| rust | `sample_batch`, once, untimed | none | `pack`: lane encode plus `encode_frame` | `unpack`: `decode_frame` plus lane decode into a `RecordBatch` | 3 |
+| zig | none: payload generated from the row count per call | none | `encodeSample` / `encodeFrame`: fixture generation and frame build | `validate` / `validateRange`: JSON lines parsed into a `FixtureRow` and tag-checked; IPC metadata compared, values not copied | 3 |
+
+Differences that affect the reading of the table:
+
+- Zig encode includes fixture generation, which the other three do outside the
+  timer. Its encode rate is a lower bound for the codec path.
+- Zig decode is validation. It checks the payload and counts rows, and does not
+  build Arrow columns. Its decode rate is not the same work as the c23, cpp
+  and rust decodes, which materialise a table.
+- c23 warms both encode and decode once per lane, cpp warms encode only, rust
+  and zig start cold. With five repeats and a median the effect is small at
+  500 000 rows.
+- All four use zstd level 3 and include the ALN frame in both timings. Wire
+  sizes differ by a few dozen bytes because the header JSON differs: the
+  producer string per port and the per-port schema flatbuffer encoding have
+  different lengths. The payload bytes are equal (the 1-row JSON payload is
+  189 bytes in all four).
+
 ## Reading the numbers
 
 - Fastest per lane at 500 000 rows: zig JSON encode, c23 and zig JSON decode
