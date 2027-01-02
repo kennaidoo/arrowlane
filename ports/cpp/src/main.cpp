@@ -392,7 +392,7 @@ std::string_view lane_media_type(arrowlane::LaneId lane) {
     switch (lane) {
         case arrowlane::LaneId::Json: return "application/x-ndjson";
         case arrowlane::LaneId::Ipc: return "application/vnd.apache.arrow.stream";
-        case arrowlane::LaneId::IpcZstd: return "application/vnd.arrowlane.zstd";
+        case arrowlane::LaneId::IpcZstd: return "application/vnd.apache.arrow.stream";
         case arrowlane::LaneId::Shm: return "application/vnd.arrowlane.shm";
     }
     return "";
