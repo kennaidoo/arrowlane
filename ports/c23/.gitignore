@@ -1,0 +1,11 @@
+build/
+*.o
+*.d
+.aln-*.seg
+__pycache__/
+*.pyc
+.hermes/
+docs/crash-*.md
+*.gcov
+*.gcda
+*.gcno
