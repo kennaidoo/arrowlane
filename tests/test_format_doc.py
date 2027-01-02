@@ -1,6 +1,6 @@
 """The format document must agree with the encoder.
 
-A port reads docs/format.md, not this source. The tables below are the
+A port reads spec/format.md, not this source. The tables below are the
 contract, so the suite parses them and compares every value with the code.
 """
 
@@ -23,7 +23,7 @@ from arrowlane.lanes import get_lane
 from arrowlane.shm import MAX_SEGMENT_BYTES
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "docs" / "format.md"
+DOC = ROOT / "spec" / "format.md"
 
 FIELD_SIZES = (4, 1, 1, 2, 8, 8, 8, 4, 2)
 HEADER_KEYS = {
