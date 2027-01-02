@@ -30,7 +30,6 @@ source = { editable = "." }
 dependencies = [
     { name = "orjson" },
     { name = "pyarrow" },
-    { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 
 [package.optional-dependencies]
@@ -84,7 +83,6 @@ requires-dist = [
     { name = "pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.9" },
     { name = "starlette", marker = "extra == 'server'", specifier = ">=1.3.1,<2" },
-    { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.54,<1" },
 ]
 provides-extras = ["server", "duckdb", "polars", "pandas", "bench", "dev"]

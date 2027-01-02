@@ -16,8 +16,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
-    "Operating System :: MacOS",
-    "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
@@ -26,7 +24,6 @@ classifiers = [
 dependencies = [
     "pyarrow>=26.0.0,<27",
     "orjson>=3.10",
-    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -113,7 +110,7 @@ branch = true
 source = ["arrowlane"]
 
 # The coverage floor is enforced on Linux, where the POSIX shared memory
-# lanes run. Windows and macOS measure the portable lanes only.
+# lanes run.
 [tool.coverage.report]
 fail_under = 90
 show_missing = true
