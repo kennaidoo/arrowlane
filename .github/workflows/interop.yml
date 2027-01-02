@@ -27,38 +27,13 @@ jobs:
           version: "0.12.18"
           enable-cache: true
 
-      - name: Check out arrowlane-cpp
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          repository: kennaidoo/arrowlane-cpp
-          path: siblings/arrowlane-cpp
-          persist-credentials: false
-      - name: Check out arrowlane-c23
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          repository: kennaidoo/arrowlane-c23
-          path: siblings/arrowlane-c23
-          persist-credentials: false
-      - name: Check out arrowlane-rust
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          repository: kennaidoo/arrowlane-rust
-          path: siblings/arrowlane-rust
-          persist-credentials: false
-      - name: Check out arrowlane-zig
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          repository: kennaidoo/arrowlane-zig
-          path: siblings/arrowlane-zig
-          persist-credentials: false
-
       - name: Install the C and C++ toolchains
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends g++-14 ninja-build libzstd-dev
 
       - name: Build arrowlane-cpp
-        working-directory: siblings/arrowlane-cpp
+        working-directory: ports/cpp
         run: |
           bash tools/fetch-zstd.sh
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -67,12 +42,12 @@ jobs:
 
       - name: Build arrowlane-c23
         run: >
-          docker run --rm -v "$PWD/siblings/arrowlane-c23:/src" -w /src gcc:15
+          docker run --rm -v "$PWD/ports/c23:/src" -w /src gcc:15
           bash -c "apt-get update && apt-get install --yes --no-install-recommends libzstd-dev && make"
 
       - uses: dtolnay/rust-toolchain@d7828c2ed39c218db364800868e9ed9d0a58324c # 1.99.1
       - name: Build arrowlane-rust
-        working-directory: siblings/arrowlane-rust
+        working-directory: ports/rust
         run: cargo build --release
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
@@ -80,7 +55,7 @@ jobs:
           version: 0.18.0-dev.828+9da287565
           mirror: https://pkg.alexrp.com/zig
       - name: Build arrowlane-zig
-        working-directory: siblings/arrowlane-zig
+        working-directory: ports/zig
         run: |
           bash tools/fetch-zstd.sh
           zig build -Doptimize=ReleaseSafe
@@ -93,7 +68,7 @@ jobs:
       - name: Conformance matrix
         run: >
           uv run --no-sync python interop/check_matrix.py
-          --exe cpp=siblings/arrowlane-cpp/build/arrowlane-cpp
-          --exe c23=siblings/arrowlane-c23/build/aln
-          --exe rust=siblings/arrowlane-rust/target/release/arrowlane
-          --exe zig=siblings/arrowlane-zig/zig-out/bin/arrowlane-zig
+          --exe cpp=ports/cpp/build/arrowlane-cpp
+          --exe c23=ports/c23/build/aln
+          --exe rust=ports/rust/target/release/arrowlane
+          --exe zig=ports/zig/zig-out/bin/arrowlane-zig
