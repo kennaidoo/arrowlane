@@ -84,7 +84,7 @@ Run `python bench/verify.py` locally before quoting a performance claim.
 - [docs/ai/api.md](docs/ai/api.md): signatures, return shapes and errors.
 - [docs/ai/operating-guide.md](docs/ai/operating-guide.md): development rules and invariants.
 - [docs/platforms.md](docs/platforms.md): platform and lane matrix.
-- [docs/format.md](docs/format.md): the frame layout, lane ids and limits.
+- [spec/format.md](spec/format.md): the frame layout, lane ids and limits.
 - [docs/ADR](docs/ADR): design decisions.
 - [llms.txt](llms.txt): short entry point for retrieval tools.
 
