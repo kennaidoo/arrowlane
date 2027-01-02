@@ -79,7 +79,7 @@ Result<RecordBatch> detail::decode_ipc_zstd_lane(const Frame& frame,
             Code::Frame, "zstd wrote " + std::to_string(written) + " bytes, expected " +
                              std::to_string(raw.size())));
     }
-    auto batch = decode_ipc(raw, max_uncompressed);
+    auto batch = decode_ipc_owned(std::move(raw), max_uncompressed);
     if (!batch) return std::unexpected(batch.error());
     auto header_ok = detail::check_frame_schema(frame.header, batch->schema);
     if (!header_ok) return std::unexpected(header_ok.error());

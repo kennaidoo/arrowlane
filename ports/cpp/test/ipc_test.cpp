@@ -16,6 +16,7 @@
 #include <print>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "detail/bytes.hpp"
@@ -183,6 +184,31 @@ AL_TEST(ipc_lane_roundtrip) {
     check_matches_fixture(*decoded, batch);
     const auto names = available_lanes();
     AL_CHECK(names.size() >= 2);
+}
+
+AL_TEST(ipc_lane_owned_decode_moves_the_payload) {
+  using namespace arrowlane;
+  const auto batch = make_fixture(5000);
+  auto frame = encode_lane(LaneId::Ipc, batch);
+  AL_REQUIRE(frame.has_value());
+  auto wire = encode_frame(*frame);
+  AL_REQUIRE(wire.has_value());
+  auto decoded_frame =
+      decode_frame(std::span<const std::byte>(wire->data(), wire->size()));
+  AL_REQUIRE(decoded_frame.has_value());
+  const std::byte *base = decoded_frame->payload.data();
+  const std::size_t size = decoded_frame->payload.size();
+  auto decoded = decode_lane(std::move(*decoded_frame));
+  if (!decoded) {
+    std::println("owned decode error: {}", decoded.error().to_string());
+  }
+  AL_REQUIRE(decoded.has_value());
+  check_matches_fixture(*decoded, batch);
+  const auto *end = base + size;
+  for (const auto &column : decoded->columns) {
+    const auto *pointer = column.data.bytes().data();
+    AL_CHECK(pointer >= base && pointer < end);
+  }
 }
 
 AL_TEST(ipc_lane_rejects_a_header_schema_mismatch) {

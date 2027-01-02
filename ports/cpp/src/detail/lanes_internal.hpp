@@ -24,6 +24,8 @@ namespace arrowlane::detail {
 [[nodiscard]] Result<Frame> encode_ipc_lane(const RecordBatch& batch);
 [[nodiscard]] Result<RecordBatch> decode_ipc_lane(const Frame& frame,
                                                   std::size_t max_uncompressed);
+[[nodiscard]] Result<RecordBatch> decode_ipc_lane(Frame &&frame,
+                                                  std::size_t max_uncompressed);
 
 [[nodiscard]] Result<Frame> encode_ipc_zstd_lane(const RecordBatch& batch, int level);
 [[nodiscard]] Result<RecordBatch> decode_ipc_zstd_lane(const Frame& frame,

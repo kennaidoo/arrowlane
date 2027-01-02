@@ -24,6 +24,11 @@ struct LaneOptions {
 [[nodiscard]] Result<RecordBatch> decode_lane(
     const Frame& frame, const LaneOptions& options = {},
     std::size_t max_uncompressed = kMaxUncompressedBytes);
+// Decodes a frame the caller owns. The ipc lane moves the payload buffer into
+// the decoded columns instead of copying it, so the frame is consumed.
+[[nodiscard]] Result<RecordBatch>
+decode_lane(Frame &&frame, const LaneOptions &options = {},
+            std::size_t max_uncompressed = kMaxUncompressedBytes);
 // Decodes without copying the payload. `owner` must be the vector the view
 // points into. Only the ipc lane supports this path.
 [[nodiscard]] Result<RecordBatch> unpack_view(
