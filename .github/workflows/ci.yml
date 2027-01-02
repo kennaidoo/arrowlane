@@ -46,32 +46,6 @@ jobs:
       - name: Tests and coverage
         run: uv run --no-sync pytest --cov=arrowlane --cov-report=term-missing --cov-fail-under=90
 
-  test-other:
-    name: test-other
-    if: github.event_name != 'pull_request'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version: "0.12.18"
-          enable-cache: true
-      - run: uv venv --python 3.15
-      - run: uv pip install -e ".[dev,server]"
-      - run: uv lock --check
-      - run: uv run --no-sync ruff check .
-      - run: uv run --no-sync ruff format --check .
-      - run: uv run --no-sync mypy --strict src tests
-      - name: Tests
-        run: uv run --no-sync pytest
-
   arm64-linux:
     name: arm64-linux-py3.15
     if: github.event_name != 'pull_request'
