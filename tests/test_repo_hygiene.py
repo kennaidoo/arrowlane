@@ -51,8 +51,8 @@ def test_package_metadata_is_honest() -> None:
     assert "Development Status :: 3 - Alpha" in classifiers
     assert "Development Status :: 4 - Beta" not in classifiers
     assert "Operating System :: POSIX :: Linux" in classifiers
-    assert "Operating System :: Microsoft :: Windows" in classifiers
-    assert "Operating System :: MacOS" in classifiers
+    assert "Operating System :: Microsoft :: Windows" not in classifiers
+    assert "Operating System :: MacOS" not in classifiers
     assert "Environment :: Web Environment" not in classifiers
     assert (ROOT / "CHANGELOG.md").is_file()
 
