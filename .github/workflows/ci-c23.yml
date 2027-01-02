@@ -1,0 +1,126 @@
+name: ci-c23
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ports/c23/**"
+      - "spec/**"
+      - ".github/workflows/ci-c23.yml"
+  pull_request:
+    paths:
+      - "ports/c23/**"
+      - "spec/**"
+      - ".github/workflows/ci-c23.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: ports/c23
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # fetch-depth: 0 is load-bearing. The formatting ratchet diffs the push
+      # base commit, and a shallow clone does not contain it. Without this the
+      # resolver prints SKIP and the ratchet silently becomes a no-op while the
+      # job still reports success.
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends shellcheck
+          pip install --break-system-packages uv
+          # clang-format is pinned, not taken from apt. noble ships 18.0 and this
+          # tree is formatted with 23.1.5, so apt would give CI a different
+          # formatter than the one that produced the committed formatting.
+          pip install --break-system-packages clang-format==23.1.5
+          uv tool install ruff==0.17.6
+          uv tool install yamllint==1.38.0
+      - name: Assert the formatter version
+        run: |
+          # lint.sh prints SKIP when a tool is absent, so a failed install would
+          # leave this job green while checking nothing. This step makes a wrong
+          # or missing formatter a hard failure.
+          command -v clang-format
+          command -v git-clang-format
+          clang-format --version
+          clang-format --version | grep -q ' 23\.1\.5'
+      - name: Resolve the formatting base
+        id: base
+        env:
+          # Event data goes through env, never inline in a run block.
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$PR_BASE" ]; then
+            echo "sha=$PR_BASE" >> "$GITHUB_OUTPUT"
+          else
+            echo "sha=$PUSH_BEFORE" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run every lint rule
+        env:
+          LINT_BASE: ${{ steps.base.outputs.sha }}
+        run: make lint
+
+  build-test:
+    name: build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The tests use #embed. gcc 14 does not implement it and rejects the build,
+    # so pin the toolchain to an image that has gcc 15.
+    container:
+      image: gcc:15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends libzstd-dev
+      - name: Build
+        run: make
+      - name: Unit, property and deterministic fuzz tests
+        run: make test
+      - name: Perf gate unit tests
+        run: python3 tests/test_perf_gate.py
+      # Placed before asan-test on purpose: asan-test depends on clean, so any
+      # step after it would run against sanitizer instrumented objects.
+      - name: Library, install rule and C++ header
+        run: |
+          make lib
+          test -f build/libaln.a
+          S="$RUNNER_TEMP/stage"
+          rm -rf "$S"
+          make install DESTDIR="$S" PREFIX=/usr
+          test -f "$S/usr/lib/libaln.a"
+          test -f "$S/usr/include/aln.h"
+          test -f "$S/usr/bin/aln"
+          test -f "$S/usr/lib/pkgconfig/arrowlane-c23.pc"
+          H="$RUNNER_TEMP/hdr.cpp"
+          printf '#include "aln.h"\n' > "$H"
+          printf 'int main(void) { struct aln_buf b{0}; (void)b; return 0; }\n' >> "$H"
+          g++ -std=c++23 -Iinclude -c "$RUNNER_TEMP/hdr.cpp" -o "$RUNNER_TEMP/hdr.o"
+          test -s "$RUNNER_TEMP/hdr.o"
+      - name: Allocation failure injection
+        run: make alloc-test
+      - name: Deterministic fuzz
+        run: make fuzz-deterministic
+      - name: AddressSanitizer and UndefinedBehaviorSanitizer
+        run: make asan-test

@@ -1,0 +1,74 @@
+name: ci-zig
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ports/zig/**"
+      - "spec/**"
+      - ".github/workflows/ci-zig.yml"
+  pull_request:
+    paths:
+      - "ports/zig/**"
+      - "spec/**"
+      - ".github/workflows/ci-zig.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: ports/zig
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test-linux:
+    name: test-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.18.0-dev.828+9da287565
+          mirror: https://pkg.alexrp.com/zig
+      - name: Fetch zstd
+        run: bash tools/fetch-zstd.sh
+      - name: Format
+        run: zig fmt --check --exclude src/vendor .
+      - name: Test
+        run: zig build test
+      - name: Release build
+        run: zig build -Doptimize=ReleaseSafe
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.18.0-dev.828+9da287565
+          mirror: https://pkg.alexrp.com/zig
+      - name: Fuzz parsers
+        run: zig build fuzz
+
+  linux-arm64:
+    name: linux-arm64
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.18.0-dev.828+9da287565
+          mirror: https://pkg.alexrp.com/zig
+      - run: bash tools/fetch-zstd.sh
+      - run: zig build test
+      - run: zig build fuzz
+      - run: zig build -Doptimize=ReleaseSafe
