@@ -41,8 +41,8 @@ static void check_digest_file(const char *path, int64_t rows) {
     aln_fixture_free(&fixture);
 }
 
-void test_fixture_digests_3(void) { check_digest_file("tests/fixtures/digests_3.txt", 3); }
-void test_fixture_digests_500(void) { check_digest_file("tests/fixtures/digests_500.txt", 500); }
+void test_fixture_digests_3(void) { check_digest_file("../../spec/fixtures/digests_3.txt", 3); }
+void test_fixture_digests_500(void) { check_digest_file("../../spec/fixtures/digests_500.txt", 500); }
 
 void test_date_helpers(void) {
     CHECK(aln_days_from_civil(1970, 1, 1) == 0);

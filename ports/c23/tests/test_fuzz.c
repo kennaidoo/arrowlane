@@ -6,7 +6,7 @@
 
 void test_fuzz_mutations(void) {
     static const unsigned char kFrame[] = {
-#embed "fixtures/golden3.frame"
+#embed "../../../spec/fixtures/golden3.frame"
     };
     unsigned char copy[4096];
     uint32_t state = 0x12345678u;

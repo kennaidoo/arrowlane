@@ -789,7 +789,7 @@ static int fuzz_command(int argc, char **argv) {
         return usage();
     }
     struct aln_buf frame = {0};
-    if (!load_file("tests/fixtures/golden3.frame", &frame) || frame.len == 0u) {
+    if (!load_file("../../spec/fixtures/golden3.frame", &frame) || frame.len == 0u) {
         fprintf(stderr, "error: %s\n", aln_status_text(ALN_ERR_IO));
         aln_buf_free(&frame);
         return 1;

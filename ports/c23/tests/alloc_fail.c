@@ -25,7 +25,7 @@ void test_alloc_failures_schema(void) {
 
 void test_alloc_failures_json(void) {
     static const unsigned char kPayload[] = {
-#embed "fixtures/golden3.payload"
+#embed "../../../spec/fixtures/golden3.payload"
     };
     struct aln_schema schema = {0};
     CHECK(aln_schema_build_fixture(&schema) == ALN_OK);
@@ -53,7 +53,7 @@ void test_alloc_failures_json(void) {
 
 void test_alloc_failures_frame(void) {
     static const unsigned char kFrame[] = {
-#embed "fixtures/golden3.frame"
+#embed "../../../spec/fixtures/golden3.frame"
     };
     int leaks = 0;
     for (long limit = 0; limit <= 200; ++limit) {
@@ -76,7 +76,7 @@ void test_alloc_failures_frame(void) {
 
 void test_alloc_failures_ipc(void) {
     static const unsigned char kIpc[] = {
-#embed "fixtures/fixture3.ipc"
+#embed "../../../spec/fixtures/fixture3.ipc"
     };
     int leaks = 0;
     for (long limit = 0; limit <= 200; ++limit) {

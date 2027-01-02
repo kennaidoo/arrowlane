@@ -19,7 +19,7 @@ void test_format_fixed_values(void) {
 void test_format_corpus(void) {
     /* Each line is 16 hex digits of the IEEE bit pattern, one space, then the
      * exact text the reference writes. */
-    FILE *file = fopen("tests/fixtures/float_corpus.txt", "rb");
+    FILE *file = fopen("../../spec/fixtures/float_corpus.txt", "rb");
     CHECK(file != nullptr);
     if (file == nullptr) {
         return;

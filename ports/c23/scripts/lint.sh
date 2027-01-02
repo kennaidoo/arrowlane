@@ -130,7 +130,6 @@ fi
 
 for f in "${hyg[@]}"; do
     case "$f" in
-        tests/fixtures/*) continue ;;   # hash pinned, binary, never normalised
         *.aln|*.ipc|*.payload|*.frame|*.schema) continue ;;
     esac
     [ -f "$f" ] || continue

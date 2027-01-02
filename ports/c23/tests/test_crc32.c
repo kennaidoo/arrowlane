@@ -9,7 +9,7 @@ void test_crc32_known_vector(void) {
 
 void test_crc32_golden_payload(void) {
     static const unsigned char kPayload[] = {
-#embed "fixtures/golden3.payload"
+#embed "../../../spec/fixtures/golden3.payload"
     };
     CHECK(aln_crc32(kPayload, sizeof kPayload) == 0xCA8AB4F0u);
 }

@@ -17,14 +17,14 @@ static void load(const char *path, unsigned char *out, size_t cap, size_t *len) 
 
 void test_frame_golden_byte_identical(void) {
     static const unsigned char kPayload[] = {
-#embed "fixtures/golden3.payload"
+#embed "../../../spec/fixtures/golden3.payload"
     };
     static const unsigned char kFrame[] = {
-#embed "fixtures/golden3.frame"
+#embed "../../../spec/fixtures/golden3.frame"
     };
     unsigned char schema_b64[1024];
     size_t schema_b64_len = 0;
-    load("tests/fixtures/golden3.schema", schema_b64, sizeof schema_b64 - 1u, &schema_b64_len);
+    load("../../spec/fixtures/golden3.schema", schema_b64, sizeof schema_b64 - 1u, &schema_b64_len);
     schema_b64[schema_b64_len] = '\0';
 
     struct aln_buf out = {0};
@@ -37,7 +37,7 @@ void test_frame_golden_byte_identical(void) {
 
 void test_frame_read_parts(void) {
     static const unsigned char kFrame[] = {
-#embed "fixtures/golden3.frame"
+#embed "../../../spec/fixtures/golden3.frame"
     };
     struct aln_frame frame = {0};
     size_t header_offset = 0;
@@ -50,7 +50,7 @@ void test_frame_read_parts(void) {
 
 void test_frame_read_rejects_trailing_and_short(void) {
     static const unsigned char kFrame[] = {
-#embed "fixtures/golden3.frame"
+#embed "../../../spec/fixtures/golden3.frame"
     };
     unsigned char copy[4096];
     memcpy(copy, kFrame, sizeof kFrame);

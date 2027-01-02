@@ -38,11 +38,11 @@ run_check() {
 
 check_fixture() {
     local file="$1" expected="$2" actual
-    actual=$(sha256sum "tests/fixtures/$file" | cut -d' ' -f1)
+    actual=$(sha256sum "../../spec/fixtures/$file" | cut -d' ' -f1)
     if [ "$actual" = "$expected" ]; then
-        record "fixture $file" "sha256sum tests/fixtures/$file" PASS "$actual"
+        record "fixture $file" "sha256sum ../../spec/fixtures/$file" PASS "$actual"
     else
-        record "fixture $file" "sha256sum tests/fixtures/$file" FAIL "$actual"
+        record "fixture $file" "sha256sum ../../spec/fixtures/$file" FAIL "$actual"
     fi
 }
 
