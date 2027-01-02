@@ -140,6 +140,84 @@ AL_TEST(json_lane_roundtrips_every_type) {
     }
 }
 
+AL_TEST(json_lane_decodes_an_escaped_key_and_a_surrogate_pair) {
+  using namespace arrowlane;
+  const auto batch = make_fixture(1);
+  auto frame = encode_lane(LaneId::Json, batch);
+  AL_REQUIRE(frame.has_value());
+  std::string text = payload_of(*frame);
+  const std::string id_cell = R"("id":0)";
+  AL_REQUIRE(text.find(id_cell) != std::string::npos);
+  text.replace(text.find(id_cell), id_cell.size(), R"("\u0069d":0)");
+  const std::string name_cell = R"("name":null)";
+  AL_REQUIRE(text.find(name_cell) != std::string::npos);
+  text.replace(text.find(name_cell), name_cell.size(),
+               R"("name":"\ud83d\ude00")");
+  set_payload(*frame, text);
+  auto decoded = decode_lane(*frame);
+  AL_REQUIRE(decoded.has_value());
+  AL_CHECK_EQ(decoded->rows(), std::int64_t{1});
+  auto again = encode_lane(LaneId::Json, *decoded);
+  AL_REQUIRE(again.has_value());
+  AL_CHECK(payload_of(*again).find("\xF0\x9F\x98\x80") != std::string::npos);
+}
+
+AL_TEST(json_lane_duplicate_key_takes_the_last_value) {
+  using namespace arrowlane;
+  const auto batch = make_fixture(1);
+  auto frame = encode_lane(LaneId::Json, batch);
+  AL_REQUIRE(frame.has_value());
+  std::string text = payload_of(*frame);
+  AL_REQUIRE(text.back() == '}');
+  text.insert(text.size() - 1, R"(,"id":7)");
+  set_payload(*frame, text);
+  auto decoded = decode_lane(*frame);
+  AL_REQUIRE(decoded.has_value());
+  auto again = encode_lane(LaneId::Json, *decoded);
+  AL_REQUIRE(again.has_value());
+  AL_CHECK(payload_of(*again).find(R"("id":7)") != std::string::npos);
+}
+
+AL_TEST(json_lane_rejects_a_fraction_in_an_integer_column) {
+  const auto batch = arrowlane::make_fixture(1);
+  auto frame = arrowlane::encode_lane(arrowlane::LaneId::Json, batch);
+  AL_REQUIRE(frame.has_value());
+  std::string text = payload_of(*frame);
+  const std::string cell = R"("id":0)";
+  AL_REQUIRE(text.find(cell) != std::string::npos);
+  text.replace(text.find(cell), cell.size(), R"("id":0.5)");
+  set_payload(*frame, text);
+  AL_CHECK_ERR(arrowlane::decode_lane(*frame), arrowlane::Code::BadHeader);
+}
+
+AL_TEST(json_lane_rejects_trailing_garbage) {
+  const auto batch = arrowlane::make_fixture(1);
+  auto frame = arrowlane::encode_lane(arrowlane::LaneId::Json, batch);
+  AL_REQUIRE(frame.has_value());
+  std::string text = payload_of(*frame);
+  text.push_back('x');
+  set_payload(*frame, text);
+  AL_CHECK_ERR(arrowlane::decode_lane(*frame), arrowlane::Code::BadHeader);
+}
+
+AL_TEST(json_lane_rejects_an_unsigned_overflow) {
+  using namespace arrowlane;
+  RecordBatch batch;
+  batch.schema.fields.push_back(
+      Field{"u", Type::integer(8, false), true, std::nullopt});
+  ColumnBuilder builder(Type::integer(8, false));
+  builder.append_uint(200);
+  batch.columns.push_back(builder.finish());
+  auto frame = encode_lane(LaneId::Json, batch);
+  AL_REQUIRE(frame.has_value());
+  std::string text = payload_of(*frame);
+  const std::size_t position = text.find("200");
+  AL_REQUIRE(position != std::string::npos);
+  text.replace(position, 3, "256");
+  set_payload(*frame, text);
+  AL_CHECK_ERR(decode_lane(*frame), Code::BadHeader);
+}
+
 AL_TEST(json_lane_rejects_bad_rows) {
     using namespace arrowlane;
     const auto batch = make_fixture(2);

@@ -2,12 +2,14 @@
 
 #include "detail/lanes_internal.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -473,55 +475,65 @@ Result<void> parse_date(Cursor& cursor, std::int64_t& days) {
     return {};
 }
 
-Result<std::int64_t> parse_timestamp(const std::string& text, std::uint8_t unit,
-                                     const std::string& timezone) {
-    Cursor cursor{text, 0};
-    std::int64_t days = 0;
-    auto date = parse_date(cursor, days);
-    if (!date) return std::unexpected(date.error());
-    if (!cursor.take('T') && !cursor.take(' ')) {
-        return std::unexpected(make_error(Code::BadHeader, "timestamp is not ISO 8601"));
+Result<std::int64_t> parse_timestamp(std::string_view text, std::uint8_t unit,
+                                     const std::string &timezone) {
+  Cursor cursor{text, 0};
+  std::int64_t days = 0;
+  auto date = parse_date(cursor, days);
+  if (!date)
+    return std::unexpected(date.error());
+  if (!cursor.take('T') && !cursor.take(' ')) {
+    return std::unexpected(
+        make_error(Code::BadHeader, "timestamp is not ISO 8601"));
+  }
+  std::int64_t seconds = 0;
+  std::int64_t micros = 0;
+  auto time = parse_time_of_day(cursor, seconds, micros);
+  if (!time)
+    return std::unexpected(time.error());
+  if (!cursor.done()) {
+    if (cursor.take('Z')) {
+      // accepted only for a UTC column
+      if (timezone != "UTC") {
+        return std::unexpected(make_error(
+            Code::BadHeader, "timestamp carries a timezone the column lacks"));
+      }
+    } else if (cursor.take('+')) {
+      auto hour = cursor.take_digits(2);
+      if (!hour)
+        return std::unexpected(hour.error());
+      (void)cursor.take(':');
+      auto minute = cursor.take_digits(2);
+      if (!minute)
+        return std::unexpected(minute.error());
+      if (timezone != "UTC" || *hour != 0 || *minute != 0) {
+        return std::unexpected(
+            make_error(Code::Unsupported,
+                       "json lane accepts only an empty or UTC timezone"));
+      }
+    } else {
+      return std::unexpected(
+          make_error(Code::BadHeader, "timestamp has a trailing suffix"));
     }
-    std::int64_t seconds = 0;
-    std::int64_t micros = 0;
-    auto time = parse_time_of_day(cursor, seconds, micros);
-    if (!time) return std::unexpected(time.error());
     if (!cursor.done()) {
-        if (cursor.take('Z')) {
-            // accepted only for a UTC column
-            if (timezone != "UTC") {
-                return std::unexpected(make_error(
-                    Code::BadHeader, "timestamp carries a timezone the column lacks"));
-            }
-        } else if (cursor.take('+')) {
-            auto hour = cursor.take_digits(2);
-            if (!hour) return std::unexpected(hour.error());
-            (void)cursor.take(':');
-            auto minute = cursor.take_digits(2);
-            if (!minute) return std::unexpected(minute.error());
-            if (timezone != "UTC" || *hour != 0 || *minute != 0) {
-                return std::unexpected(make_error(
-                    Code::Unsupported, "json lane accepts only an empty or UTC timezone"));
-            }
-        } else {
-            return std::unexpected(make_error(Code::BadHeader,
-                                              "timestamp has a trailing suffix"));
-        }
-        if (!cursor.done()) {
-            return std::unexpected(make_error(Code::BadHeader,
-                                              "timestamp has a trailing suffix"));
-        }
-    } else if (!timezone.empty()) {
-        return std::unexpected(make_error(Code::BadHeader,
-                                          "timestamp lacks the +00:00 offset"));
+      return std::unexpected(
+          make_error(Code::BadHeader, "timestamp has a trailing suffix"));
     }
-    const std::int64_t total = days * 86'400 + seconds;
-    switch (unit) {
-        case 0: return total;
-        case 1: return total * 1'000 + micros / 1'000;
-        case 2: return total * 1'000'000 + micros;
-        default: return total * 1'000'000'000 + micros * 1'000;
-    }
+  } else if (!timezone.empty()) {
+    return std::unexpected(
+        make_error(Code::BadHeader, "timestamp lacks the +00:00 offset"));
+  }
+  const std::int64_t total = days * 86'400 + seconds;
+  switch (unit) {
+  case 0:
+    return total;
+  case 1:
+    return total * 1'000 + micros / 1'000;
+  case 2:
+    return total * 1'000'000 + micros;
+  default:
+    return total * 1'000'000'000 + micros * 1'000;
+  }
 }
 
 const JsonValue* tagged_value(const JsonValue& value, const char* tag) {
@@ -720,72 +732,785 @@ Result<void> decode_value(const Field& field, const JsonValue& value,
     return std::unexpected(make_error(Code::Unsupported, "unknown type"));
 }
 
-Result<RecordBatch> decode_json_payload(const Schema& schema, std::string_view payload) {
-    for (const Field& field : schema.fields) {
-        if (!field.type.json_supported()) {
-            return std::unexpected(make_error(
-                Code::Unsupported, "json lane cannot decode " + field.type.name()));
-        }
+Result<RecordBatch> decode_json_payload_slow(const Schema &schema,
+                                             std::string_view payload) {
+  for (const Field &field : schema.fields) {
+    if (!field.type.json_supported()) {
+      return std::unexpected(make_error(
+          Code::Unsupported, "json lane cannot decode " + field.type.name()));
     }
-    std::vector<ColumnBuilder> builders;
-    builders.reserve(schema.fields.size());
-    for (const Field& field : schema.fields) {
-        builders.emplace_back(field.type);
+  }
+  std::vector<ColumnBuilder> builders;
+  builders.reserve(schema.fields.size());
+  for (const Field &field : schema.fields) {
+    builders.emplace_back(field.type);
+  }
+  std::size_t rows = 0;
+  std::size_t start = 0;
+  while (start < payload.size()) {
+    const std::size_t end = payload.find('\n', start);
+    const std::size_t stop =
+        end == std::string_view::npos ? payload.size() : end;
+    const std::string_view line = payload.substr(start, stop - start);
+    start = stop + 1;
+    if (line.empty())
+      continue;
+    if (line.size() > kMaxLineBytes) {
+      return std::unexpected(
+          make_error(Code::Limit,
+                     "payload line exceeds " + std::to_string(kMaxLineBytes)));
     }
-    std::size_t rows = 0;
-    std::size_t start = 0;
-    while (start < payload.size()) {
-        const std::size_t end = payload.find('\n', start);
-        const std::size_t stop = end == std::string_view::npos ? payload.size() : end;
-        const std::string_view line = payload.substr(start, stop - start);
-        start = stop + 1;
-        if (line.empty()) continue;
-        if (line.size() > kMaxLineBytes) {
-            return std::unexpected(make_error(
-                Code::Limit, "payload line exceeds " + std::to_string(kMaxLineBytes)));
-        }
-        auto parsed = json_parse(line);
-        if (!parsed) return std::unexpected(parsed.error());
-        if (!parsed->is_object()) {
-            return std::unexpected(make_error(Code::BadHeader,
-                                              "payload row is not a JSON object"));
-        }
-        for (const Field& field : schema.fields) {
-            if (parsed->find(field.name) == nullptr) {
-                return std::unexpected(make_error(
-                    Code::BadHeader,
-                    "row is missing column '" + field.name + "'"));
-            }
-        }
-        for (const auto& [key, item] : parsed->fields()) {
-            (void)item;
-            bool known = false;
-            for (const Field& field : schema.fields) {
-                if (field.name == key) known = true;
-            }
-            if (!known) {
-                return std::unexpected(make_error(
-                    Code::BadHeader, "row carries unknown column '" + key + "'"));
-            }
-        }
-        for (std::size_t index = 0; index < schema.fields.size(); ++index) {
-            const Field& field = schema.fields[index];
-            const JsonValue* value = parsed->find(field.name);
-            auto result = decode_value(field, *value, builders[index], rows);
-            if (!result) return std::unexpected(result.error());
-        }
-        ++rows;
+    auto parsed = json_parse(line);
+    if (!parsed)
+      return std::unexpected(parsed.error());
+    if (!parsed->is_object()) {
+      return std::unexpected(
+          make_error(Code::BadHeader, "payload row is not a JSON object"));
     }
-    RecordBatch batch;
-    batch.schema = schema;
-    batch.columns.reserve(builders.size());
-    for (auto& builder : builders) {
-        batch.columns.push_back(builder.finish());
+    for (const Field &field : schema.fields) {
+      if (parsed->find(field.name) == nullptr) {
+        return std::unexpected(make_error(
+            Code::BadHeader, "row is missing column '" + field.name + "'"));
+      }
     }
-    return batch;
+    for (const auto &[key, item] : parsed->fields()) {
+      (void)item;
+      bool known = false;
+      for (const Field &field : schema.fields) {
+        if (field.name == key)
+          known = true;
+      }
+      if (!known) {
+        return std::unexpected(make_error(
+            Code::BadHeader, "row carries unknown column '" + key + "'"));
+      }
+    }
+    for (std::size_t index = 0; index < schema.fields.size(); ++index) {
+      const Field &field = schema.fields[index];
+      const JsonValue *value = parsed->find(field.name);
+      auto result = decode_value(field, *value, builders[index], rows);
+      if (!result)
+        return std::unexpected(result.error());
+    }
+    ++rows;
+  }
+  RecordBatch batch;
+  batch.schema = schema;
+  batch.columns.reserve(builders.size());
+  for (auto &builder : builders) {
+    batch.columns.push_back(builder.finish());
+  }
+  return batch;
+}
+} // namespace
+
+namespace {
+
+struct ByteSpan {
+  const char *begin = nullptr;
+  const char *end = nullptr;
+  [[nodiscard]] std::string_view view() const noexcept {
+    return std::string_view(begin, static_cast<std::size_t>(end - begin));
+  }
+};
+
+enum class SpanStatus { Ok, Fallback, Fail };
+
+struct SpanOutcome {
+  SpanStatus status = SpanStatus::Ok;
+  Error error{};
+};
+
+bool is_json_ws(char c) noexcept {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
+void skip_json_ws(const char *&p, const char *end) noexcept {
+  while (p < end && is_json_ws(*p))
+    ++p;
 }
+
+bool has_json_prefix(const char *p, const char *end,
+                     std::string_view word) noexcept {
+  return static_cast<std::size_t>(end - p) >= word.size() &&
+         std::memcmp(p, word.data(), word.size()) == 0;
+}
+
+const char *scan_json_string(const char *p, const char *end) noexcept {
+  ++p;
+  while (p < end) {
+    const unsigned char byte = static_cast<unsigned char>(*p);
+    if (byte == '"')
+      return p + 1;
+    if (byte == '\\') {
+      if (p + 1 >= end)
+        return nullptr;
+      p += 2;
+      continue;
+    }
+    if (byte < 0x20)
+      return nullptr;
+    ++p;
+  }
+  return nullptr;
+}
+
+const char *scan_json_number(const char *p, const char *end) noexcept {
+  if (p < end && *p == '-')
+    ++p;
+  if (p >= end)
+    return nullptr;
+  if (*p == '0') {
+    ++p;
+  } else if (*p >= '1' && *p <= '9') {
+    ++p;
+    while (p < end && *p >= '0' && *p <= '9')
+      ++p;
+  } else {
+    return nullptr;
+  }
+  if (p < end && *p == '.') {
+    ++p;
+    if (p >= end || *p < '0' || *p > '9')
+      return nullptr;
+    while (p < end && *p >= '0' && *p <= '9')
+      ++p;
+  }
+  if (p < end && (*p == 'e' || *p == 'E')) {
+    ++p;
+    if (p < end && (*p == '+' || *p == '-'))
+      ++p;
+    if (p >= end || *p < '0' || *p > '9')
+      return nullptr;
+    while (p < end && *p >= '0' && *p <= '9')
+      ++p;
+  }
+  return p;
+}
+
+const char *scan_json_value(const char *p, const char *end) noexcept {
+  if (p >= end)
+    return nullptr;
+  const char first = *p;
+  switch (first) {
+  case '"':
+    return scan_json_string(p, end);
+  case '{':
+  case '[': {
+    int depth = 0;
+    const char *cursor = p;
+    while (cursor < end) {
+      const char c = *cursor;
+      if (c == '"') {
+        cursor = scan_json_string(cursor, end);
+        if (cursor == nullptr)
+          return nullptr;
+        continue;
+      }
+      if (c == '{' || c == '[') {
+        ++depth;
+      } else if (c == '}' || c == ']') {
+        --depth;
+        if (depth == 0)
+          return cursor + 1;
+      }
+      ++cursor;
+    }
+    return nullptr;
+  }
+  case 't':
+    return has_json_prefix(p, end, "true") ? p + 4 : nullptr;
+  case 'f':
+    return has_json_prefix(p, end, "false") ? p + 5 : nullptr;
+  case 'n':
+    return has_json_prefix(p, end, "null") ? p + 4 : nullptr;
+  case 'N':
+    return has_json_prefix(p, end, "NaN") ? p + 3 : nullptr;
+  case 'I':
+    return has_json_prefix(p, end, "Infinity") ? p + 8 : nullptr;
+  case '-':
+    if (has_json_prefix(p, end, "-Infinity"))
+      return p + 9;
+    return scan_json_number(p, end);
+  default:
+    if (first >= '0' && first <= '9')
+      return scan_json_number(p, end);
+    return nullptr;
+  }
+}
+
+void append_utf8_code(std::string &out, std::uint32_t code) {
+  if (code <= 0x7F) {
+    out.push_back(static_cast<char>(code));
+  } else if (code <= 0x7FF) {
+    out.push_back(static_cast<char>(0xC0 | (code >> 6)));
+    out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+  } else if (code <= 0xFFFF) {
+    out.push_back(static_cast<char>(0xE0 | (code >> 12)));
+    out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+  } else {
+    out.push_back(static_cast<char>(0xF0 | (code >> 18)));
+    out.push_back(static_cast<char>(0x80 | ((code >> 12) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+    out.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+  }
+}
+
+bool read_hex4(const char *p, const char *end, std::uint32_t &code,
+               const char *&next) {
+  if (end - p < 4)
+    return false;
+  std::uint32_t value = 0;
+  for (std::size_t index = 0; index < 4; ++index) {
+    const char c = p[index];
+    std::uint32_t digit = 0;
+    if (c >= '0' && c <= '9') {
+      digit = static_cast<std::uint32_t>(c - '0');
+    } else if (c >= 'a' && c <= 'f') {
+      digit = static_cast<std::uint32_t>(c - 'a' + 10);
+    } else if (c >= 'A' && c <= 'F') {
+      digit = static_cast<std::uint32_t>(c - 'A' + 10);
+    } else {
+      return false;
+    }
+    value = (value << 4) | digit;
+  }
+  code = value;
+  next = p + 4;
+  return true;
+}
+
+// Decodes a JSON string token, quotes included. Returns a slice of the token
+// when it has no escapes and uses `scratch` otherwise. Returns false when the
+// token needs the slow path (invalid escape or control byte).
+bool decode_json_string_token(std::string_view token, std::string &scratch,
+                              std::string_view &out) {
+  if (token.size() < 2 || token.front() != '"' || token.back() != '"')
+    return false;
+  const std::string_view body = token.substr(1, token.size() - 2);
+  if (body.find('\\') == std::string_view::npos) {
+    out = body;
+    return true;
+  }
+  scratch.clear();
+  const char *p = body.data();
+  const char *end = p + body.size();
+  while (p < end) {
+    const char c = *p++;
+    if (c != '\\') {
+      if (static_cast<unsigned char>(c) < 0x20)
+        return false;
+      scratch.push_back(c);
+      continue;
+    }
+    if (p >= end)
+      return false;
+    const char escape = *p++;
+    switch (escape) {
+    case '"':
+      scratch.push_back('"');
+      break;
+    case '\\':
+      scratch.push_back('\\');
+      break;
+    case '/':
+      scratch.push_back('/');
+      break;
+    case 'b':
+      scratch.push_back('\b');
+      break;
+    case 'f':
+      scratch.push_back('\f');
+      break;
+    case 'n':
+      scratch.push_back('\n');
+      break;
+    case 'r':
+      scratch.push_back('\r');
+      break;
+    case 't':
+      scratch.push_back('\t');
+      break;
+    case 'u': {
+      std::uint32_t code = 0;
+      const char *next = nullptr;
+      if (!read_hex4(p, end, code, next))
+        return false;
+      p = next;
+      if (code >= 0xD800 && code <= 0xDBFF) {
+        if (end - p < 2 || p[0] != '\\' || p[1] != 'u')
+          return false;
+        p += 2;
+        std::uint32_t low = 0;
+        if (!read_hex4(p, end, low, next) || low < 0xDC00 || low > 0xDFFF) {
+          return false;
+        }
+        p = next;
+        code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+      } else if (code >= 0xDC00 && code <= 0xDFFF) {
+        return false;
+      }
+      append_utf8_code(scratch, code);
+      break;
+    }
+    default:
+      return false;
+    }
+  }
+  out = scratch;
+  return true;
+}
+
+// Splits {"$":"<tag>","v":<value>} into the tag text and the value token.
+// Returns false for any other shape so the slow path deals with it.
+bool split_tagged(std::string_view token, std::string_view &tag,
+                  std::string_view &value) {
+  if (token.size() < 2 || token.front() != '{' || token.back() != '}')
+    return false;
+  const char *p = token.data() + 1;
+  const char *end = token.data() + token.size() - 1;
+  bool have_tag = false;
+  bool have_value = false;
+  for (;;) {
+    skip_json_ws(p, end);
+    if (p >= end)
+      break;
+    if (*p != '"')
+      return false;
+    const char *key_end = scan_json_string(p, end);
+    if (key_end == nullptr)
+      return false;
+    const std::string_view key(p + 1,
+                               static_cast<std::size_t>(key_end - p - 2));
+    if (key.find('\\') != std::string_view::npos)
+      return false;
+    p = key_end;
+    skip_json_ws(p, end);
+    if (p >= end || *p != ':')
+      return false;
+    ++p;
+    skip_json_ws(p, end);
+    if (key == "$") {
+      if (have_tag || p >= end || *p != '"')
+        return false;
+      const char *tag_end = scan_json_string(p, end);
+      if (tag_end == nullptr)
+        return false;
+      const std::string_view raw(p + 1,
+                                 static_cast<std::size_t>(tag_end - p - 2));
+      if (raw.find('\\') != std::string_view::npos)
+        return false;
+      tag = raw;
+      have_tag = true;
+      p = tag_end;
+    } else if (key == "v") {
+      if (have_value)
+        return false;
+      const char *value_end = scan_json_value(p, end);
+      if (value_end == nullptr)
+        return false;
+      value = std::string_view(p, static_cast<std::size_t>(value_end - p));
+      have_value = true;
+      p = value_end;
+    } else {
+      return false;
+    }
+    skip_json_ws(p, end);
+    if (p >= end)
+      break;
+    if (*p != ',')
+      return false;
+    ++p;
+  }
+  return have_tag && have_value;
+}
+
+SpanOutcome span_fail(const Field &field, std::size_t row, const char *what) {
+  SpanOutcome outcome;
+  outcome.status = SpanStatus::Fail;
+  outcome.error = bad_row(field.name, row, what);
+  return outcome;
+}
+
+SpanOutcome span_fallback() {
+  SpanOutcome outcome;
+  outcome.status = SpanStatus::Fallback;
+  return outcome;
+}
+
+SpanOutcome decode_span_value(const Field &field, std::string_view token,
+                              ColumnBuilder &builder, std::size_t row,
+                              std::string &scratch) {
+  const Type &type = field.type;
+  if (token == "null" && type.kind != Type::Kind::Null) {
+    builder.append_null();
+    return {};
+  }
+  switch (type.kind) {
+  case Type::Kind::Null:
+    if (token != "null")
+      return span_fail(field, row, "is not null");
+    builder.append_null();
+    return {};
+  case Type::Kind::Bool:
+    if (token == "true") {
+      builder.append_bool(true);
+      return {};
+    }
+    if (token == "false") {
+      builder.append_bool(false);
+      return {};
+    }
+    return span_fail(field, row, "is not a boolean");
+  case Type::Kind::Int: {
+    std::int64_t raw = 0;
+    const auto parsed =
+        std::from_chars(token.data(), token.data() + token.size(), raw);
+    if (parsed.ec != std::errc{} || parsed.ptr != token.data() + token.size()) {
+      return span_fail(field, row, "is not an integer");
+    }
+    if (!type.is_signed) {
+      if (raw < 0 ||
+          !fits_unsigned(static_cast<std::uint64_t>(raw), type.bit_width)) {
+        return span_fail(field, row, "overflows");
+      }
+      builder.append_uint(static_cast<std::uint64_t>(raw));
+      return {};
+    }
+    if (!fits_signed(raw, type.bit_width))
+      return span_fail(field, row, "overflows");
+    builder.append_int(raw);
+    return {};
+  }
+  case Type::Kind::Float: {
+    if (token == "NaN") {
+      builder.append_double(std::numeric_limits<double>::quiet_NaN());
+      return {};
+    }
+    if (token == "Infinity") {
+      builder.append_double(std::numeric_limits<double>::infinity());
+      return {};
+    }
+    if (token == "-Infinity") {
+      builder.append_double(-std::numeric_limits<double>::infinity());
+      return {};
+    }
+    std::int64_t raw = 0;
+    const auto as_int =
+        std::from_chars(token.data(), token.data() + token.size(), raw);
+    if (as_int.ec == std::errc{} && as_int.ptr == token.data() + token.size()) {
+      builder.append_double(static_cast<double>(raw));
+      return {};
+    }
+    double number = 0.0;
+    const auto as_double =
+        std::from_chars(token.data(), token.data() + token.size(), number);
+    if (as_double.ec != std::errc{} ||
+        as_double.ptr != token.data() + token.size()) {
+      return span_fallback();
+    }
+    builder.append_double(number);
+    return {};
+  }
+  case Type::Kind::Utf8:
+  case Type::Kind::LargeUtf8: {
+    if (token.empty() || token.front() != '"') {
+      return span_fail(field, row, "is not a string");
+    }
+    std::string_view text;
+    if (!decode_json_string_token(token, scratch, text))
+      return span_fallback();
+    builder.append_bytes(std::span<const std::byte>(
+        reinterpret_cast<const std::byte *>(text.data()), text.size()));
+    return {};
+  }
+  case Type::Kind::Binary:
+  case Type::Kind::LargeBinary:
+  case Type::Kind::FixedSizeBinary: {
+    std::string_view tag;
+    std::string_view value_token;
+    if (!split_tagged(token, tag, value_token))
+      return span_fallback();
+    if (tag != "bin" || value_token.empty() || value_token.front() != '"') {
+      return span_fail(field, row, "is not a binary tag");
+    }
+    std::string_view text;
+    if (!decode_json_string_token(value_token, scratch, text))
+      return span_fallback();
+    auto bytes = base64_decode(text);
+    if (!bytes)
+      return span_fail(field, row, "has invalid base64");
+    builder.append_bytes(*bytes);
+    return {};
+  }
+  case Type::Kind::Decimal: {
+    std::string_view tag;
+    std::string_view value_token;
+    if (!split_tagged(token, tag, value_token))
+      return span_fallback();
+    if (tag != "dec" || value_token.empty() || value_token.front() != '"') {
+      return span_fail(field, row, "is not a decimal tag");
+    }
+    std::string_view text;
+    if (!decode_json_string_token(value_token, scratch, text))
+      return span_fallback();
+    auto bytes = detail::decimal128_from_text(text, type.scale);
+    if (!bytes)
+      return span_fail(field, row, "is not a decimal128");
+    builder.append_decimal(*bytes);
+    return {};
+  }
+  case Type::Kind::Date: {
+    std::string_view tag;
+    std::string_view value_token;
+    if (!split_tagged(token, tag, value_token))
+      return span_fallback();
+    if (tag != "date" || value_token.empty() || value_token.front() != '"') {
+      return span_fail(field, row, "is not a date tag");
+    }
+    std::string_view text;
+    if (!decode_json_string_token(value_token, scratch, text))
+      return span_fallback();
+    Cursor cursor{text, 0};
+    std::int64_t days = 0;
+    auto parsed = parse_date(cursor, days);
+    if (!parsed || !cursor.done())
+      return span_fail(field, row, "is not a date");
+    if (type.unit == 0) {
+      builder.append_int(days);
+    } else {
+      builder.append_int(days * 86'400'000);
+    }
+    return {};
+  }
+  case Type::Kind::Time: {
+    std::string_view tag;
+    std::string_view value_token;
+    if (!split_tagged(token, tag, value_token))
+      return span_fallback();
+    if (tag != "time" || value_token.empty() || value_token.front() != '"') {
+      return span_fail(field, row, "is not a time tag");
+    }
+    std::string_view text;
+    if (!decode_json_string_token(value_token, scratch, text))
+      return span_fallback();
+    Cursor cursor{text, 0};
+    std::int64_t seconds = 0;
+    std::int64_t micros = 0;
+    auto parsed = parse_time_of_day(cursor, seconds, micros);
+    if (!parsed || !cursor.done())
+      return span_fail(field, row, "is not a time");
+    switch (type.unit) {
+    case 0:
+      builder.append_int(seconds);
+      break;
+    case 1:
+      builder.append_int(seconds * 1'000 + micros / 1'000);
+      break;
+    case 2:
+      builder.append_int(seconds * 1'000'000 + micros);
+      break;
+    default:
+      builder.append_int(seconds * 1'000'000'000 + micros * 1'000);
+      break;
+    }
+    return {};
+  }
+  case Type::Kind::Timestamp: {
+    std::string_view tag;
+    std::string_view value_token;
+    if (!split_tagged(token, tag, value_token))
+      return span_fallback();
+    if (tag != "ts" || value_token.empty() || value_token.front() != '"') {
+      return span_fail(field, row, "is not a timestamp tag");
+    }
+    std::string_view text;
+    if (!decode_json_string_token(value_token, scratch, text))
+      return span_fallback();
+    auto parsed = parse_timestamp(text, type.unit, type.timezone);
+    if (!parsed)
+      return span_fail(field, row, "is not a timestamp");
+    builder.append_int(*parsed);
+    return {};
+  }
+  case Type::Kind::Duration: {
+    std::string_view tag;
+    std::string_view value_token;
+    if (!split_tagged(token, tag, value_token))
+      return span_fallback();
+    if (tag != "dur")
+      return span_fail(field, row, "is not a duration tag");
+    if (value_token.empty() || value_token.front() == '"') {
+      return span_fail(field, row, "is not a duration tag");
+    }
+    double seconds = 0.0;
+    std::int64_t raw = 0;
+    const auto as_int = std::from_chars(
+        value_token.data(), value_token.data() + value_token.size(), raw);
+    if (as_int.ec == std::errc{} &&
+        as_int.ptr == value_token.data() + value_token.size()) {
+      seconds = static_cast<double>(raw);
+    } else {
+      double number = 0.0;
+      const auto as_double = std::from_chars(
+          value_token.data(), value_token.data() + value_token.size(), number);
+      if (as_double.ec != std::errc{} ||
+          as_double.ptr != value_token.data() + value_token.size()) {
+        return span_fallback();
+      }
+      seconds = number;
+    }
+    double multiplier = 1.0;
+    switch (type.unit) {
+    case 0:
+      multiplier = 1.0;
+      break;
+    case 1:
+      multiplier = 1'000.0;
+      break;
+    case 2:
+      multiplier = 1'000'000.0;
+      break;
+    default:
+      multiplier = 1'000'000'000.0;
+      break;
+    }
+    builder.append_int(
+        static_cast<std::int64_t>(std::llround(seconds * multiplier)));
+    return {};
+  }
+  }
+  return span_fallback();
+}
+
+bool scan_json_row(std::string_view line, const Schema &schema,
+                   std::vector<ByteSpan> &spans,
+                   std::vector<unsigned char> &seen) {
+  const std::size_t ncols = schema.fields.size();
+  std::fill(seen.begin(), seen.end(), 0);
+  const char *p = line.data();
+  const char *end = line.data() + line.size();
+  skip_json_ws(p, end);
+  if (p >= end || *p != '{')
+    return false;
+  ++p;
+  skip_json_ws(p, end);
+  if (p < end && *p == '}') {
+    ++p;
+  } else {
+    for (;;) {
+      skip_json_ws(p, end);
+      if (p >= end || *p != '"')
+        return false;
+      const char *key_end = scan_json_string(p, end);
+      if (key_end == nullptr)
+        return false;
+      const std::string_view key(p + 1,
+                                 static_cast<std::size_t>(key_end - p - 2));
+      if (key.find('\\') != std::string_view::npos)
+        return false;
+      p = key_end;
+      skip_json_ws(p, end);
+      if (p >= end || *p != ':')
+        return false;
+      ++p;
+      skip_json_ws(p, end);
+      std::size_t index = ncols;
+      for (std::size_t candidate = 0; candidate < ncols; ++candidate) {
+        if (std::string_view(schema.fields[candidate].name) == key) {
+          index = candidate;
+          break;
+        }
+      }
+      if (index == ncols || seen[index] != 0)
+        return false;
+      const char *value_end = scan_json_value(p, end);
+      if (value_end == nullptr)
+        return false;
+      spans[index] = ByteSpan{p, value_end};
+      seen[index] = 1;
+      p = value_end;
+      skip_json_ws(p, end);
+      if (p >= end)
+        return false;
+      if (*p == ',') {
+        ++p;
+        continue;
+      }
+      if (*p == '}') {
+        ++p;
+        break;
+      }
+      return false;
+    }
+  }
+  skip_json_ws(p, end);
+  if (p != end)
+    return false;
+  for (std::size_t index = 0; index < ncols; ++index) {
+    if (seen[index] == 0)
+      return false;
+  }
+  return true;
+}
+
+Result<RecordBatch> decode_json_payload(const Schema &schema,
+                                        std::string_view payload) {
+  for (const Field &field : schema.fields) {
+    if (!field.type.json_supported()) {
+      return std::unexpected(make_error(
+          Code::Unsupported, "json lane cannot decode " + field.type.name()));
+    }
+  }
+  const std::size_t ncols = schema.fields.size();
+  std::vector<ColumnBuilder> builders;
+  builders.reserve(ncols);
+  for (const Field &field : schema.fields)
+    builders.emplace_back(field.type);
+  std::vector<ByteSpan> spans(ncols);
+  std::vector<unsigned char> seen(ncols, 0);
+  std::string scratch;
+  std::size_t rows = 0;
+  std::size_t start = 0;
+  while (start < payload.size()) {
+    const std::size_t end = payload.find('\n', start);
+    const std::size_t stop =
+        end == std::string_view::npos ? payload.size() : end;
+    const std::string_view line = payload.substr(start, stop - start);
+    start = stop + 1;
+    if (line.empty())
+      continue;
+    if (line.size() > kMaxLineBytes) {
+      return std::unexpected(
+          make_error(Code::Limit,
+                     "payload line exceeds " + std::to_string(kMaxLineBytes)));
+    }
+    if (!scan_json_row(line, schema, spans, seen)) {
+      return decode_json_payload_slow(schema, payload);
+    }
+    for (std::size_t index = 0; index < ncols; ++index) {
+      SpanOutcome outcome =
+          decode_span_value(schema.fields[index], spans[index].view(),
+                            builders[index], rows, scratch);
+      if (outcome.status == SpanStatus::Fallback) {
+        return decode_json_payload_slow(schema, payload);
+      }
+      if (outcome.status == SpanStatus::Fail) {
+        return std::unexpected(outcome.error);
+      }
+    }
+    ++rows;
+  }
+  RecordBatch batch;
+  batch.schema = schema;
+  batch.columns.reserve(builders.size());
+  for (auto &builder : builders)
+    batch.columns.push_back(builder.finish());
+  return batch;
+}
+
+} // namespace
 
 Result<Frame> detail::encode_json_lane(const RecordBatch& batch) {
     auto valid = validate_batch(batch);
@@ -836,8 +1561,9 @@ Result<RecordBatch> detail::decode_json_lane(const Frame& frame,
     }
     auto schema = decode_schema_message(*bytes);
     if (!schema) return std::unexpected(schema.error());
-    const std::string payload(reinterpret_cast<const char*>(frame.payload.data()),
-                              frame.payload.size());
+    const std::string_view payload(
+        reinterpret_cast<const char *>(frame.payload.data()),
+        frame.payload.size());
     auto batch = decode_json_payload(*schema, payload);
     if (!batch) return std::unexpected(batch.error());
     if (static_cast<std::uint64_t>(batch->rows()) != frame.rows) {
