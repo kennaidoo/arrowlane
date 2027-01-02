@@ -1,6 +1,6 @@
 # Performance baseline
 
-Measured 2027-01-02 from commit `26bfc84` with `python bench/ports.py`.
+Measured 2027-01-02 from commit `92a6192` with `python bench/ports.py`.
 The script runs each port's own `bench` subcommand on the canonical
 eight-column fixture at four row counts, five repeats per point, and measures
 the single-core `libc.memcpy` ceiling on the same host.
@@ -12,29 +12,29 @@ the single-core `libc.memcpy` ceiling on the same host.
 | Memory | 15 GiB |
 | Rows | 1 000, 10 000, 100 000, 500 000 |
 | Repeats | 5 |
-| memcpy ceiling | 38.0 GB/s read and write (512 MiB, median of 5) |
+| memcpy ceiling | 40.3 GB/s read and write (512 MiB, median of 5) |
 
-The ceiling counts the read and the write, so it is about 19.0 GB/s of bytes
+The ceiling counts the read and the write, so it is about 20.2 GB/s of bytes
 copied one way. The GB/s columns below are one-way wire bytes per second:
-`wire_bytes / ms / 1e6`. Runs of the same command measured 37.3, 38.0 and
-39.0 GB/s, so treat the host ceiling as roughly 37 to 39 GB/s.
+`wire_bytes / ms / 1e6`. Runs of the same command measured 37.3, 38.0, 39.0
+and 40.3 GB/s, so treat the host ceiling as roughly 37 to 40 GB/s.
 
 ## 500 000 rows
 
 | Lane | Port | Wire bytes | Encode ms | Decode ms | Encode GB/s | Decode GB/s |
 |---|---|---:|---:|---:|---:|---:|
-| json | c23 | 106 612 924 | 992.4 | 545.6 | 0.107 | 0.195 |
-| json | cpp | 106 612 928 | 615.8 | 987.9 | 0.173 | 0.108 |
-| json | rust | 106 612 956 | 235.1 | 284.2 | 0.453 | 0.375 |
-| json | zig | 106 612 904 | 219.5 | 553.7 | 0.486 | 0.193 |
-| ipc | c23 | 31 817 317 | 36.7 | 16.6 | 0.867 | 1.914 |
-| ipc | cpp | 31 817 321 | 13.2 | 22.5 | 2.402 | 1.417 |
-| ipc | rust | 31 817 613 | 5.7 | 5.7 | 5.549 | 5.597 |
-| ipc | zig | 31 817 289 | 43.9 | 14.1 | 0.725 | 2.260 |
-| ipc-zstd | c23 | 3 801 337 | 79.2 | 43.0 | 0.048 | 0.088 |
-| ipc-zstd | cpp | 3 801 341 | 68.0 | 27.0 | 0.056 | 0.141 |
-| ipc-zstd | rust | 3 821 226 | 54.2 | 33.2 | 0.071 | 0.115 |
-| ipc-zstd | zig | 3 801 403 | 102.6 | 35.6 | 0.037 | 0.107 |
+| json | c23 | 106 612 924 | 990.7 | 531.1 | 0.108 | 0.201 |
+| json | cpp | 106 612 928 | 617.8 | 430.8 | 0.173 | 0.247 |
+| json | rust | 106 612 956 | 238.5 | 282.0 | 0.447 | 0.378 |
+| json | zig | 106 612 904 | 222.7 | 546.7 | 0.479 | 0.195 |
+| ipc | c23 | 31 817 317 | 36.7 | 16.5 | 0.867 | 1.928 |
+| ipc | cpp | 31 817 321 | 2.6 | 2.4 | 12.166 | 13.274 |
+| ipc | rust | 31 817 613 | 5.3 | 5.3 | 6.015 | 5.961 |
+| ipc | zig | 31 817 289 | 43.7 | 13.8 | 0.729 | 2.300 |
+| ipc-zstd | c23 | 3 801 337 | 79.0 | 43.4 | 0.048 | 0.088 |
+| ipc-zstd | cpp | 3 801 341 | 48.3 | 16.0 | 0.079 | 0.237 |
+| ipc-zstd | rust | 3 821 226 | 52.5 | 34.2 | 0.073 | 0.112 |
+| ipc-zstd | zig | 3 801 403 | 102.7 | 35.9 | 0.037 | 0.106 |
 
 ## ipc-zstd per uncompressed byte
 
@@ -44,10 +44,10 @@ time, which is the work the codec actually does.
 
 | Port | Encode GB/s | Decode GB/s |
 |---|---:|---:|
-| c23 | 0.402 | 0.740 |
-| cpp | 0.468 | 1.177 |
-| rust | 0.587 | 0.959 |
-| zig | 0.310 | 0.893 |
+| c23 | 0.403 | 0.732 |
+| cpp | 0.659 | 1.986 |
+| rust | 0.606 | 0.930 |
+| zig | 0.310 | 0.886 |
 
 ## Bench comparability audit
 
@@ -79,37 +79,49 @@ Differences that affect the reading of the table:
 
 ## Reading the numbers
 
-- Fastest per lane at 500 000 rows: zig JSON encode, rust JSON decode, rust
-  IPC encode and decode, rust ipc-zstd encode and decode. Zig encode includes
-  fixture generation and zig decode is validation, so see the audit above.
+- Fastest per lane at 500 000 rows: zig JSON encode, rust JSON decode, cpp IPC
+  encode and decode, cpp ipc-zstd encode and decode, cpp ipc-zstd decode per
+  uncompressed byte. Zig encode includes fixture generation and zig decode is
+  validation, so see the audit above.
 - rust JSON moved from 0.213 encode and 0.053 decode GB/s at `09e03d2` to
-  0.453 and 0.375 after the streaming decoder and the allocation-free encoder.
-- cpp IPC is fast at 100 000 rows (12.5 encode, 12.3 decode GB/s) and drops to
-  2.4 and 1.4 GB/s at 500 000 rows. Do not quote the small-row rate for large
-  tables without checking this scaling first.
-- At 1 000 rows the fixed per-call cost dominates: cpp IPC encode is 0.014 ms
+  0.453 and 0.375 at `26bfc84`, and reads 0.447 and 0.378 here.
+- cpp IPC moved from 2.402 and 1.417 GB/s at `26bfc84` to 12.166 and 13.274
+  after the payload move (`bb02849`). cpp JSON decode moved from 0.108 to 0.247
+  after the cursor decoder (`9239c9e`). cpp ipc-zstd decode moved from 0.141 to
+  0.237 (27.0 to 16.0 ms) because the zstd lane now moves its decompressed
+  buffer into the owner.
+- At 1 000 rows the fixed per-call cost dominates: cpp IPC encode is 0.017 ms
   and rust IPC encode 0.013 ms. Use 500 000 rows for throughput claims.
-- Biggest measured gaps to close: cpp JSON decode (0.108 GB/s), c23 JSON
-  encode (0.107), zig IPC encode (0.725 against rust 5.5), c23 IPC encode
-  (0.867), and zig ipc-zstd encode (0.310 GB/s per uncompressed byte against
-  rust 0.587).
+- Biggest measured gaps to close: c23 JSON encode (0.108 GB/s), cpp JSON
+  encode (0.173), zig JSON decode (0.195, validation only), c23 IPC encode
+  (0.867), zig IPC encode (0.729, includes fixture generation), and zig
+  ipc-zstd encode (0.310 GB/s per uncompressed byte against cpp 0.659).
 - The rust bench runs json, ipc and ipc-zstd in one process. Heap state from
   an earlier lane moves the later lanes: after the streaming JSON decoder the
   ipc-zstd decode reads 33.2 ms in the sequence against 23.2 ms before it,
   while a standalone `unpack` of the same frame is equal (49.9 against 49.6
   ms). Treat single-process cross-lane numbers as approximate.
 
+## Resolved
+
+- cpp IPC scaling cliff (recorded at `19fb15e`): the lane ran 12.5 encode and
+  12.3 decode GB/s at 100 000 rows and 2.4 and 1.4 at 500 000 rows, with the
+  cliff exactly at 262 144 rows. The cpp decode path copied the payload twice
+  per call. `bb02849` adds `decode_ipc_owned` and a `decode_lane(Frame&&)`
+  overload that move the payload into the shared owner; the zstd lane moves
+  its decompressed buffer the same way. The 500 000-row ipc lane now reads
+  2.6 ms encode and 2.4 ms decode.
+- cpp JSON decode at 0.108 GB/s (`26bfc84`): `9239c9e` replaces the
+  `JsonValue` tree per row with a byte scanner that decodes each span straight
+  into the column builders, and drops the payload copy. 0.247 GB/s at
+  500 000 rows.
+
 ## Open items
 
-- cpp IPC collapses above 262 100 rows: 12.5 encode and 12.3 decode GB/s at
-  100 000 rows, 9.9 and 10.2 at 260 000 rows, then 2.4 and 1.4 at 500 000
-  rows. The cliff sits exactly at 262 144 rows and is allocator state, not the
-  IPC code: with `MALLOC_TRIM_THRESHOLD_=-1` and
-  `MALLOC_MMAP_THRESHOLD_=33554432` the 500 000-row ipc lane reads 3.9 ms
-  encode and 4.6 ms decode instead of 13.0 and 22.6 ms. The cpp decode path
-  copies the payload twice per call (`decode_frame` into `Frame::payload`,
-  then `decode_ipc` into a shared owner). Next step: remove one copy and
-  re-measure.
+- c23 JSON encode (0.108 GB/s), cpp JSON encode (0.173) and c23 IPC encode
+  (0.867) are the slowest lanes outside zig's fixture-inclusive encode and
+  validation-only decode. zig IPC encode needs the fixture generation
+  separated from the codec before optimising blind.
 
 The raw records, including all four row counts, are written to
 `bench/results/ports-<UTC timestamp>.json` (git ignored).
