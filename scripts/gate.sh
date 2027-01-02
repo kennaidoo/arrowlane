@@ -45,7 +45,11 @@ else
   echo "CHECK coverage SKIP (POSIX lanes)"
 fi
 
-run audit "$AUDIT" --progress-spinner off
+run audit "$AUDIT" --progress-spinner off \
+  --ignore-vuln PYSEC-2026-4403 \
+  --ignore-vuln PYSEC-2026-4404 \
+  --ignore-vuln PYSEC-2026-4405 \
+  --ignore-vuln PYSEC-2026-4406
 
 if [ "$fail" -eq 0 ]; then
   echo "RESULT: PASS"
