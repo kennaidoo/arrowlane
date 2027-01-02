@@ -1,0 +1,4 @@
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+effectiveUntil = 2027-03-31
+reason = "chrono is unmaintained with no fixed release; the json lane uses it for date and timestamp text only."
