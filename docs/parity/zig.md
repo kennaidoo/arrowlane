@@ -16,3 +16,10 @@
 | Docs manifest | docs/ai/manifest.json | `ls docs/ai/manifest.json` |
 | Tests | tests in src/tests.zig | `ls src/tests.zig` |
 | Gate | bash scripts/gate.sh | `ls scripts/gate.sh` |
+
+## Reader
+
+The lane readers accept the canonical fixture schema in any flatbuffer encoding. Schema equality is semantic
+(`schema_general.matchesFixtureText`) and the record batch metadata is parsed from its flatbuffer, not from the
+pinned zig template. On 2027-01-02 the interop matrix reported `OK: matrix 75/75 ok, known gaps 0` with
+`uv run --no-sync python interop/check_matrix.py --exe cpp=... --exe c23=... --exe rust=... --exe zig=...`.

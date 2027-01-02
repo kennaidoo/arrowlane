@@ -1,15 +1,5 @@
 {
-  "reason": "arrowlane-zig reader is fixture locked: it compares the header schema text to its own fixture and checks the body plan of its own writer.",
+  "reason": "No open baseline cells: every reader reads every producer on the json, ipc and ipc-zstd lanes.",
   "reviewBy": "2027-03-31",
-  "cells": [
-    "zig|json|cpp",
-    "zig|json|c23",
-    "zig|json|rust",
-    "zig|ipc|cpp",
-    "zig|ipc|c23",
-    "zig|ipc|rust",
-    "zig|ipc-zstd|cpp",
-    "zig|ipc-zstd|c23",
-    "zig|ipc-zstd|rust"
-  ]
+  "cells": []
 }

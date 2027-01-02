@@ -11,6 +11,7 @@ const base64 = @import("base64.zig");
 const fixture_ipc_template = @import("fixture_ipc_template.zig");
 const fixture_schema = @import("fixture_schema.zig");
 const frame = @import("frame.zig");
+const schema_general = @import("schema_general.zig");
 
 pub const Error = error{
     BadStream,
@@ -320,6 +321,123 @@ pub fn validateRange(allocator: std.mem.Allocator, raw: []const u8, start: usize
     return .{ .rows = @intCast(rows), .lane = "ipc" };
 }
 
+fn gU16(buffer: []const u8, position: usize) ?u16 {
+    if (position + 2 > buffer.len) return null;
+    return @as(u16, buffer[position]) | (@as(u16, buffer[position + 1]) << 8);
+}
+
+fn gU32(buffer: []const u8, position: usize) ?u32 {
+    if (position + 4 > buffer.len) return null;
+    return @as(u32, buffer[position]) |
+        (@as(u32, buffer[position + 1]) << 8) |
+        (@as(u32, buffer[position + 2]) << 16) |
+        (@as(u32, buffer[position + 3]) << 24);
+}
+
+fn gI64(buffer: []const u8, position: usize) ?i64 {
+    if (position + 8 > buffer.len) return null;
+    var value: u64 = 0;
+    for (0..8) |index| {
+        value |= @as(u64, buffer[position + index]) << @intCast(index * 8);
+    }
+    return @bitCast(value);
+}
+
+fn fbFieldPosition(buffer: []const u8, table: usize, index: usize) ?usize {
+    const raw_offset = gU32(buffer, table) orelse return null;
+    const signed_offset: i32 = @bitCast(raw_offset);
+    const vtable_signed: i64 = @as(i64, @intCast(table)) - signed_offset;
+    if (vtable_signed < 0) return null;
+    const vtable: usize = @intCast(vtable_signed);
+    const length = gU16(buffer, vtable) orelse return null;
+    if (length < 4 + index * 2 + 2) return null;
+    const field = gU16(buffer, vtable + 4 + index * 2) orelse return null;
+    if (field == 0) return null;
+    return table + field;
+}
+
+fn fbOffsetTarget(buffer: []const u8, table: usize, index: usize) ?usize {
+    const field = fbFieldPosition(buffer, table, index) orelse return null;
+    const relative = gU32(buffer, field) orelse return null;
+    if (relative == 0) return null;
+    return field + relative;
+}
+
+/// Validate an Arrow IPC stream written by another producer for the canonical
+/// fixture schema. Reads the schema message and the record batch metadata
+/// from their flatbuffers instead of the pinned zig template.
+pub fn validateGeneral(allocator: std.mem.Allocator, raw: []const u8) Error!Summary {
+    if (raw.len < 8) return error.BadStream;
+    const schema_len: usize = gU32(raw, 4) orelse return error.BadStream;
+    if (8 + schema_len > raw.len) return error.BadStream;
+    const parsed_schema = schema_general.parse(allocator, raw[0 .. 8 + schema_len]) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.BadSchema,
+    };
+    defer allocator.free(parsed_schema.fields);
+    if (!schema_general.matchesFixture(parsed_schema)) return error.BadSchema;
+    const fields_total = parsed_schema.fields.len;
+    var expected_buffers: usize = 0;
+    for (parsed_schema.fields) |field| {
+        expected_buffers += 2;
+        switch (field.data_type) {
+            .utf8, .large_utf8, .binary, .large_binary => expected_buffers += 1,
+            else => {},
+        }
+    }
+
+    const position: usize = 8 + schema_len;
+    if (position + 8 > raw.len) return error.BadStream;
+    if (gU32(raw, position) != 0xffffffff) return error.BadStream;
+    const metadata_len: usize = gU32(raw, position + 4) orelse return error.BadStream;
+    if (metadata_len < 8 or position + 8 + metadata_len > raw.len) return error.BadStream;
+    const message = raw[position + 8 .. position + 8 + metadata_len];
+
+    const root = gU32(message, 0) orelse return error.BadFrame;
+    if (root >= message.len) return error.BadFrame;
+    const header_type_position = fbFieldPosition(message, root, 1) orelse return error.BadFrame;
+    if (header_type_position >= message.len) return error.BadFrame;
+    if (message[header_type_position] != 3) return error.BadFrame;
+    const batch = fbOffsetTarget(message, root, 2) orelse return error.BadFrame;
+    const body_length_position = fbFieldPosition(message, root, 3) orelse return error.BadFrame;
+    const body_length_value = gI64(message, body_length_position) orelse return error.BadFrame;
+    if (body_length_value < 0) return error.BadFrame;
+    const body_len: usize = @intCast(body_length_value);
+
+    const rows_position = fbFieldPosition(message, batch, 0) orelse return error.BadFrame;
+    const rows_value = gI64(message, rows_position) orelse return error.BadFrame;
+    if (rows_value < 0) return error.BadFrame;
+    const rows: u64 = @intCast(rows_value);
+
+    const nodes = fbOffsetTarget(message, batch, 1) orelse return error.BadFrame;
+    const nodes_total = gU32(message, nodes) orelse return error.BadFrame;
+    if (nodes_total != fields_total) return error.BadFrame;
+    if (nodes + 4 + nodes_total * 16 > message.len) return error.BadFrame;
+    for (0..nodes_total) |index| {
+        const length = gI64(message, nodes + 4 + index * 16) orelse return error.BadFrame;
+        const null_count = gI64(message, nodes + 12 + index * 16) orelse return error.BadFrame;
+        if (length < 0 or @as(u64, @intCast(length)) != rows) return error.BadFrame;
+        if (null_count < 0 or @as(u64, @intCast(null_count)) > rows) return error.BadFrame;
+    }
+
+    if (fbFieldPosition(message, batch, 3) != null) return error.BadFrame;
+    const buffers = fbOffsetTarget(message, batch, 2) orelse return error.BadFrame;
+    const buffers_total = gU32(message, buffers) orelse return error.BadFrame;
+    if (buffers_total != expected_buffers) return error.BadFrame;
+    if (buffers + 4 + buffers_total * 16 > message.len) return error.BadFrame;
+    for (0..buffers_total) |index| {
+        const offset = gI64(message, buffers + 4 + index * 16) orelse return error.BadFrame;
+        const length = gI64(message, buffers + 12 + index * 16) orelse return error.BadFrame;
+        if (offset < 0 or length < 0) return error.BadFrame;
+        if (@as(u64, @intCast(offset)) + @as(u64, @intCast(length)) > body_len) return error.BadFrame;
+    }
+
+    const body_start = position + 8 + metadata_len;
+    if (raw.len != body_start + body_len + eos.len) return error.BadStream;
+    if (!std.mem.eql(u8, raw[body_start + body_len ..][0..eos.len], &eos)) return error.BadStream;
+    return .{ .rows = rows, .lane = "ipc" };
+}
+
 pub fn encodeFrame(allocator: std.mem.Allocator, rows: usize) Error![]u8 {
     return encodeFrameRange(allocator, 0, rows, null);
 }
@@ -366,8 +484,17 @@ pub fn decodeFrameAt(allocator: std.mem.Allocator, wire: []const u8, start: usiz
         .string => |value| value,
         else => return error.BadHeader,
     };
-    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64)) return error.BadSchema;
-    const summary = validateRange(allocator, parsed.payload, start) catch |err| switch (err) {
+    if (std.mem.eql(u8, schema_text, fixture_schema.schema_b64)) {
+        const summary = validateRange(allocator, parsed.payload, start) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BadSchema => return error.BadSchema,
+            else => return error.BadFrame,
+        };
+        if (summary.rows != parsed.rows) return error.BadFrame;
+        return summary;
+    }
+    if (!schema_general.matchesFixtureText(allocator, schema_text)) return error.BadSchema;
+    const summary = validateGeneral(allocator, parsed.payload) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadSchema => return error.BadSchema,
         else => return error.BadFrame,
@@ -399,7 +526,8 @@ pub fn summaryFrame(allocator: std.mem.Allocator, wire: []const u8) Error!Summar
         .string => |value| value,
         else => return error.BadHeader,
     };
-    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64)) return error.BadSchema;
+    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64) and
+        !schema_general.matchesFixtureText(allocator, schema_text)) return error.BadSchema;
     return .{ .rows = parsed.rows, .lane = "ipc" };
 }
 
@@ -414,6 +542,28 @@ test "fixture ipc body plan for seven rows" {
     try std.testing.expectEqual(@as(usize, 30), values.lengths[4]);
     try std.testing.expectEqual(@as(usize, 448), values.body_len);
     try std.testing.expectEqual(@as(u64, 1), values.name_nulls);
+}
+
+test "fixture schema counts match the pinned template" {
+    var expected: usize = 0;
+    for (schema_general.fixture_fields) |field| {
+        expected += 2;
+        switch (field.data_type) {
+            .utf8, .large_utf8, .binary, .large_binary => expected += 1,
+            else => {},
+        }
+    }
+    try std.testing.expectEqual(node_count, schema_general.fixture_fields.len);
+    try std.testing.expectEqual(buffer_count, expected);
+}
+
+test "general ipc validation reads the canonical stream" {
+    const allocator = std.testing.allocator;
+    const raw = try encodeSample(allocator, 7);
+    defer allocator.free(raw);
+    const summary = try validateGeneral(allocator, raw);
+    try std.testing.expectEqual(@as(u64, 7), summary.rows);
+    try std.testing.expectEqualStrings("ipc", summary.lane);
 }
 
 test "fixture ipc round trip shape" {

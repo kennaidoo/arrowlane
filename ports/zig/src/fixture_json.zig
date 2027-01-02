@@ -7,6 +7,7 @@
 const std = @import("std");
 const fixture_schema = @import("fixture_schema.zig");
 const frame = @import("frame.zig");
+const schema_general = @import("schema_general.zig");
 
 pub const Error = error{
     BadFrame,
@@ -138,7 +139,8 @@ pub fn validate(allocator: std.mem.Allocator, wire: []const u8) Error!Summary {
         .string => |text| text,
         else => return error.BadHeader,
     };
-    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64)) return error.BadSchema;
+    if (!std.mem.eql(u8, schema_text, fixture_schema.schema_b64) and
+        !schema_general.matchesFixtureText(allocator, schema_text)) return error.BadSchema;
 
     var count: u64 = 0;
     var row_buf: [1024]u8 = undefined;
